@@ -15,7 +15,9 @@ use soroban_sdk::{
     vec, Address, BytesN, Env, Event as _, IntoVal, String, Symbol,
 };
 
-use crate::{Cancelled, DataKey, Filled, LimitOrder, LimitOrderClient, Placed, Status};
+use crate::{
+    Cancelled, DataKey, Error, Filled, LimitOrder, LimitOrderClient, Placed, Status,
+};
 
 /// One USDC or one XLM in stroops.
 const UNIT: i128 = 1_0000000;
@@ -358,4 +360,28 @@ fn each_call_needs_its_signer() {
         .mock_auths(&signed_by(&f.owner, &cancel))
         .cancel(&second);
     assert_eq!(f.orders.order(&second).status, Status::Cancelled);
+}
+
+#[test]
+fn an_order_closes_once() {
+    let f = setup();
+    let filled = f.place();
+    let cancelled = f.place();
+    let open = {
+        StellarAssetClient::new(&f.env, &f.usdc.address).mint(&f.owner, &DEPOSIT);
+        f.place()
+    };
+    f.orders.fill(&filled, &f.filler);
+    f.orders.cancel(&cancelled);
+
+    for id in [filled, cancelled] {
+        assert_eq!(f.orders.try_fill(&id, &f.filler), Err(Ok(Error::NotOpen)));
+        assert_eq!(f.orders.try_cancel(&id), Err(Ok(Error::NotOpen)));
+    }
+    assert_eq!(f.orders.try_fill(&9, &f.filler), Err(Ok(Error::NotFound)));
+    assert_eq!(f.orders.try_cancel(&9), Err(Ok(Error::NotFound)));
+
+    // Nothing moved on the refused calls.
+    assert_eq!(f.xlm.balance(&f.owner), ASKED);
+    assert!(f.pool_shares() >= f.orders.order(&open).shares);
 }

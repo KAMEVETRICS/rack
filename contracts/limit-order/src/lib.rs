@@ -161,7 +161,7 @@ impl LimitOrder {
     /// for and receives the order's USDC. Interest goes to the owner.
     pub fn fill(env: Env, id: u32, filler: Address) -> Result<(), Error> {
         filler.require_auth();
-        let mut order = read_order(&env, id)?;
+        let mut order = read_open_order(&env, id)?;
         order.status = Status::Filled;
         write_order(&env, id, &order);
 
@@ -190,7 +190,7 @@ impl LimitOrder {
 
     /// Returns the order's USDC, with what it earned, to its owner.
     pub fn cancel(env: Env, id: u32) -> Result<(), Error> {
-        let mut order = read_order(&env, id)?;
+        let mut order = read_open_order(&env, id)?;
         order.owner.require_auth();
         order.status = Status::Cancelled;
         write_order(&env, id, &order);
@@ -236,6 +236,15 @@ fn read_order(env: &Env, id: u32) -> Result<Order, Error> {
         .persistent()
         .get(&DataKey::Order(id))
         .ok_or(Error::NotFound)
+}
+
+/// The order, if it can still be filled or cancelled.
+fn read_open_order(env: &Env, id: u32) -> Result<Order, Error> {
+    let order = read_order(env, id)?;
+    if order.status != Status::Open {
+        return Err(Error::NotOpen);
+    }
+    Ok(order)
 }
 
 fn write_order(env: &Env, id: u32, order: &Order) {
