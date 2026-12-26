@@ -7,12 +7,15 @@ use blend_contract_sdk::{
 };
 use sep_40_oracle::testutils::{Asset, MockPriceOracleClient, MockPriceOracleWASM};
 use soroban_sdk::{
-    testutils::{Address as _, BytesN as _, Events as _, Ledger as _},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, BytesN as _, Events as _, Ledger as _,
+    },
     token::{StellarAssetClient, TokenClient},
     vec, Address, BytesN, Env, Event as _, String, Symbol,
 };
 
-use crate::{LimitOrder, LimitOrderClient, Placed, Status};
+use crate::{DataKey, LimitOrder, LimitOrderClient, Placed, Status};
 
 /// One USDC or one XLM in stroops.
 const UNIT: i128 = 1_0000000;
@@ -169,4 +172,18 @@ fn place_lends_usdc_to_blend() {
     assert_eq!(order.status, Status::Open);
     assert!(order.shares > 0);
     assert_eq!(f.pool_shares(), order.shares);
+}
+
+#[test]
+fn a_waiting_order_is_kept_alive() {
+    let f = setup();
+
+    let id = f.place();
+
+    let days_120 = 120 * 17_280; // in ledgers
+    f.env.as_contract(&f.orders.address, || {
+        let storage = f.env.storage();
+        assert_eq!(storage.persistent().get_ttl(&DataKey::Order(id)), days_120);
+        assert_eq!(storage.instance().get_ttl(), days_120);
+    });
 }

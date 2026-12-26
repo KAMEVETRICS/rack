@@ -10,6 +10,13 @@ use soroban_sdk::{
 // Blend request types.
 const SUPPLY: u32 = 0;
 
+/// Ledgers in a day, at one ledger every five seconds.
+const DAY: u32 = 17_280;
+/// A waiting order's storage is kept alive this long past its last write.
+const KEEP_ALIVE: u32 = 120 * DAY;
+/// Storage is only extended once it has less than this left.
+const EXTEND_BELOW: u32 = KEEP_ALIVE - DAY;
+
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
@@ -106,6 +113,7 @@ impl LimitOrder {
 
         let id = Self::count(env.clone()) + 1;
         env.storage().instance().set(&DataKey::Count, &id);
+        env.storage().instance().extend_ttl(EXTEND_BELOW, KEEP_ALIVE);
         let order = Order {
             owner: owner.clone(),
             usdc_amount,
@@ -159,7 +167,10 @@ fn read_order(env: &Env, id: u32) -> Result<Order, Error> {
 }
 
 fn write_order(env: &Env, id: u32, order: &Order) {
-    env.storage().persistent().set(&DataKey::Order(id), order);
+    let key = DataKey::Order(id);
+    let storage = env.storage().persistent();
+    storage.set(&key, order);
+    storage.extend_ttl(&key, EXTEND_BELOW, KEEP_ALIVE);
 }
 
 #[cfg(test)]
