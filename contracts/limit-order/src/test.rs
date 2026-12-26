@@ -15,7 +15,7 @@ use soroban_sdk::{
     vec, Address, BytesN, Env, Event as _, String, Symbol,
 };
 
-use crate::{Cancelled, DataKey, LimitOrder, LimitOrderClient, Placed, Status};
+use crate::{Cancelled, DataKey, Filled, LimitOrder, LimitOrderClient, Placed, Status};
 
 /// One USDC or one XLM in stroops.
 const UNIT: i128 = 1_0000000;
@@ -220,6 +220,37 @@ fn cancel_returns_usdc_and_interest() {
     assert_eq!(f.usdc.balance(&f.owner) - before, worth);
     assert_eq!(f.orders.order(&id).status, Status::Cancelled);
     assert_eq!(f.orders.value(&id), 0);
+    assert_eq!(f.usdc.balance(&f.orders.address), 0);
+    assert!(f.pool_shares() <= 1);
+}
+
+#[test]
+fn fill_pays_xlm_and_interest() {
+    let f = setup();
+    let id = f.place();
+    wait_30_days(&f.env);
+    let interest = f.orders.value(&id) - DEPOSIT;
+    let owner_usdc = f.usdc.balance(&f.owner);
+
+    f.orders.fill(&id, &f.filler);
+
+    let filled = Filled {
+        id,
+        filler: f.filler.clone(),
+        xlm_amount: ASKED,
+        usdc_to_filler: DEPOSIT,
+        interest_to_owner: interest,
+    };
+    assert_eq!(
+        f.env.events().all().filter_by_contract(&f.orders.address),
+        [filled.to_xdr(&f.env, &f.orders.address)]
+    );
+    assert!(interest > 0);
+    assert_eq!(f.xlm.balance(&f.owner), ASKED);
+    assert_eq!(f.usdc.balance(&f.owner) - owner_usdc, interest);
+    assert_eq!(f.usdc.balance(&f.filler), DEPOSIT);
+    assert_eq!(f.xlm.balance(&f.filler), 1_000 * UNIT - ASKED);
+    assert_eq!(f.orders.order(&id).status, Status::Filled);
     assert_eq!(f.usdc.balance(&f.orders.address), 0);
     assert!(f.pool_shares() <= 1);
 }

@@ -83,6 +83,18 @@ pub struct Cancelled {
     pub usdc_returned: i128,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Filled {
+    #[topic]
+    pub id: u32,
+    #[topic]
+    pub filler: Address,
+    pub xlm_amount: i128,
+    pub usdc_to_filler: i128,
+    pub interest_to_owner: i128,
+}
+
 #[contract]
 pub struct LimitOrder;
 
@@ -145,7 +157,34 @@ impl LimitOrder {
         Ok(id)
     }
 
-    pub fn fill(_env: Env, _id: u32, _filler: Address) -> Result<(), Error> {
+    /// Anyone may fill an open order: `filler` pays the owner the XLM asked
+    /// for and receives the order's USDC. Interest goes to the owner.
+    pub fn fill(env: Env, id: u32, filler: Address) -> Result<(), Error> {
+        filler.require_auth();
+        let mut order = read_order(&env, id)?;
+        order.status = Status::Filled;
+        write_order(&env, id, &order);
+
+        let received = withdraw(&env, order.shares);
+        let xlm = token::Client::new(&env, &stored_address(&env, &DataKey::Xlm));
+        xlm.transfer(&filler, &order.owner, &order.xlm_amount);
+
+        let usdc = token::Client::new(&env, &stored_address(&env, &DataKey::Usdc));
+        let me = env.current_contract_address();
+        let usdc_to_filler = received.min(order.usdc_amount);
+        let interest_to_owner = received - usdc_to_filler;
+        usdc.transfer(&me, &filler, &usdc_to_filler);
+        if interest_to_owner > 0 {
+            usdc.transfer(&me, &order.owner, &interest_to_owner);
+        }
+        Filled {
+            id,
+            filler,
+            xlm_amount: order.xlm_amount,
+            usdc_to_filler,
+            interest_to_owner,
+        }
+        .publish(&env);
         Ok(())
     }
 
