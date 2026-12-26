@@ -1,0 +1,15 @@
+{
+  "name": "earning-limit-orders",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.9" },
+  "workspaces": ["scripts"],
+  "scripts": {
+    "build:contract": "cargo build --release --target wasm32v1-none",
+    "test": "node --import tsx --test common/*.test.ts scripts/test/*.test.ts",
+    "typecheck": "tsc --noEmit -p scripts",
+    "deploy": "npm run -s deploy -w scripts",
+    "demo": "npm run -s demo -w scripts",
+    "keeper": "npm run -s keeper -w scripts --"
+  }
+}

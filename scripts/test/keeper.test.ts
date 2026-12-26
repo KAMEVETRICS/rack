@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type Book, fetchXlmPrice, runPass, shouldFill } from "../src/keeper.ts";
+import { type Book, runPass, shouldFill } from "../src/keeper.ts";
 
 test("a market price under the limit fills", () => {
   assert.equal(shouldFill(0.2, 0.19), true);
@@ -48,20 +48,4 @@ test("without a usable price nothing is filled", async () => {
 test("a bot told which orders to watch leaves the others alone", async () => {
   const book = fakeBook([[20, 100, 0], [20, 100, 0]]);
   assert.deepEqual(await runPass(book, 0.19, { ids: [2], log: () => {} }), [{ id: 2, tx: "tx2" }]);
-});
-
-const reply = (body: unknown, ok = true) => async () =>
-  ({ ok, status: ok ? 200 : 500, json: async () => body }) as Response;
-
-test("the price feed's answer is read", async () => {
-  assert.equal(await fetchXlmPrice(reply({ stellar: { usd: 0.19 } })), 0.19);
-});
-
-test("a failed or nonsense price feed gives no price", async () => {
-  const offline = async (): Promise<Response> => {
-    throw new Error("offline");
-  };
-  for (const feed of [reply({}, false), reply({ stellar: { usd: "0.19" } }), reply({ stellar: { usd: -1 } }), reply(null), offline]) {
-    assert.ok(Number.isNaN(await fetchXlmPrice(feed)));
-  }
 });

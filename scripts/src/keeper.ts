@@ -7,11 +7,12 @@ import { parseArgs } from "node:util";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rpc } from "@stellar/stellar-sdk";
-import { RPC_URL, ensureFunded, loadOrCreateKeypair } from "./config.ts";
+import { ensureFunded } from "../../common/account.ts";
+import { RPC_URL } from "../../common/network.ts";
+import { fetchXlmPrice } from "../../common/price.ts";
+import { loadOrCreateKeypair } from "./config.ts";
 import { ensureUsdcTrustline } from "./faucet.ts";
 import { OPEN, type Order, connect } from "./orders.ts";
-
-const PRICE_URL = "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd";
 
 export type Book = {
   count(): Promise<number>;
@@ -54,18 +55,6 @@ export async function runPass(
     }
   }
   return filled;
-}
-
-/** The XLM price in US dollars, or NaN when the feed fails or answers nonsense. */
-export async function fetchXlmPrice(fetcher: (url: string) => Promise<Response> = fetch): Promise<number> {
-  try {
-    const response = await fetcher(PRICE_URL);
-    if (!response.ok) return Number.NaN;
-    const price = ((await response.json()) as { stellar?: { usd?: unknown } } | null)?.stellar?.usd;
-    return typeof price === "number" && price > 0 ? price : Number.NaN;
-  } catch {
-    return Number.NaN;
-  }
 }
 
 async function main() {

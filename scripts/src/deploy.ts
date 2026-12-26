@@ -2,10 +2,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { BASE_FEE, Keypair, Operation, TransactionBuilder, contract, hash, rpc } from "@stellar/stellar-sdk";
-import {
-  BLEND_POOL, DEPLOYMENT_FILE, NETWORK_PASSPHRASE, RPC_URL, USDC, WASM_FILE, XLM,
-  type Deployment, ensureFunded, loadOrCreateKeypair, sendAndWait,
-} from "./config.ts";
+import { ensureFunded, sendAndWait } from "../../common/account.ts";
+import { BLEND_POOL, NETWORK_PASSPHRASE, RPC_URL, USDC, XLM } from "../../common/network.ts";
+import { DEPLOYMENT_FILE, WASM_FILE, type Deployment, loadOrCreateKeypair } from "./config.ts";
 
 async function uploadWasm(server: rpc.Server, source: Keypair, wasm: Buffer): Promise<string> {
   const account = await server.getAccount(source.publicKey());

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Account, Asset, Keypair, Networks, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-import { USDC_ISSUER } from "../src/config.ts";
-import { assertOnlyTrustlines } from "../src/faucet.ts";
+import { assertOnlyTrustlines } from "./faucet.ts";
+import { USDC_ISSUER } from "./network.ts";
 
 const faucet = Keypair.random().publicKey();
 const me = Keypair.random().publicKey();

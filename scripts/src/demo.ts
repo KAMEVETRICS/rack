@@ -1,13 +1,15 @@
 // One command on testnet: two orders are placed, the bot fills one, the owner cancels the other.
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
-import { RPC_URL, ensureFunded, formatAmount, loadOrCreateKeypair, readDeployment } from "./config.ts";
-import { ensureUsdcTrustline, getTestUsdc, usdcBalance } from "./faucet.ts";
+import { ensureFunded, usdcBalance } from "../../common/account.ts";
+import { UNIT, formatAmount } from "../../common/amounts.ts";
+import { RPC_URL, explorer } from "../../common/network.ts";
+import { loadOrCreateKeypair, readDeployment } from "./config.ts";
+import { ensureUsdcTrustline, getTestUsdc } from "./faucet.ts";
 import { runPass } from "./keeper.ts";
 import { CANCELLED, FILLED, connect } from "./orders.ts";
 
-const UNIT = 10_000_000n;
-const link = (tx: string) => `https://stellar.expert/explorer/testnet/tx/${tx}`;
+const link = (tx: string) => explorer("tx", tx);
 
 const server = new rpc.Server(RPC_URL);
 const owner = loadOrCreateKeypair("owner");
@@ -18,7 +20,7 @@ async function balances(account: Keypair) {
   return { xlm: BigInt(entry.balance.toString()), usdc: (await usdcBalance(server, account.publicKey())) ?? 0n };
 }
 
-console.log(`contract https://stellar.expert/explorer/testnet/contract/${readDeployment().contractId}`);
+console.log(`contract ${explorer("contract", readDeployment().contractId)}`);
 console.log(`owner    ${owner.publicKey()}\nfiller   ${filler.publicKey()}\n`);
 await ensureFunded(server, owner.publicKey());
 await ensureFunded(server, filler.publicKey());
