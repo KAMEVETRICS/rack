@@ -9,10 +9,10 @@ use sep_40_oracle::testutils::{Asset, MockPriceOracleClient, MockPriceOracleWASM
 use soroban_sdk::{
     testutils::{
         storage::{Instance as _, Persistent as _},
-        Address as _, BytesN as _, Events as _, Ledger as _,
+        Address as _, BytesN as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
     },
     token::{StellarAssetClient, TokenClient},
-    vec, Address, BytesN, Env, Event as _, String, Symbol,
+    vec, Address, BytesN, Env, Event as _, IntoVal, String, Symbol,
 };
 
 use crate::{Cancelled, DataKey, Filled, LimitOrder, LimitOrderClient, Placed, Status};
@@ -275,4 +275,87 @@ fn orders_stay_separate() {
     f.orders.cancel(&second);
     assert_eq!(f.usdc.balance(&other), second_worth);
     assert_eq!(f.usdc.balance(&f.orders.address), 0);
+}
+
+#[test]
+fn each_call_needs_its_signer() {
+    let f = setup();
+    let env = &f.env;
+    let contract = &f.orders.address;
+    let stranger = Address::generate(env);
+
+    // What the owner signs to place: the call and the USDC leaving their account.
+    let pay_usdc = MockAuthInvoke {
+        contract: &f.usdc.address,
+        fn_name: "transfer",
+        args: (f.owner.clone(), contract.clone(), DEPOSIT).into_val(env),
+        sub_invokes: &[],
+    };
+    let place = MockAuthInvoke {
+        contract,
+        fn_name: "place",
+        args: (f.owner.clone(), DEPOSIT, ASKED).into_val(env),
+        sub_invokes: &[pay_usdc],
+    };
+    let signed_by = |address, invoke| [MockAuth { address, invoke }];
+
+    let result = f
+        .orders
+        .mock_auths(&signed_by(&stranger, &place))
+        .try_place(&f.owner, &DEPOSIT, &ASKED);
+    assert!(result.is_err(), "a stranger placed with the owner's USDC");
+    let id = f
+        .orders
+        .mock_auths(&signed_by(&f.owner, &place))
+        .place(&f.owner, &DEPOSIT, &ASKED);
+
+    // Only the owner can cancel.
+    let cancel = MockAuthInvoke {
+        contract,
+        fn_name: "cancel",
+        args: (id,).into_val(env),
+        sub_invokes: &[],
+    };
+    let result = f
+        .orders
+        .mock_auths(&signed_by(&stranger, &cancel))
+        .try_cancel(&id);
+    assert!(result.is_err(), "a stranger cancelled the order");
+    assert_eq!(f.orders.order(&id).status, Status::Open);
+
+    // Only the filler can commit the filler's XLM.
+    let pay_xlm = MockAuthInvoke {
+        contract: &f.xlm.address,
+        fn_name: "transfer",
+        args: (f.filler.clone(), f.owner.clone(), ASKED).into_val(env),
+        sub_invokes: &[],
+    };
+    let fill = MockAuthInvoke {
+        contract,
+        fn_name: "fill",
+        args: (id, f.filler.clone()).into_val(env),
+        sub_invokes: &[pay_xlm],
+    };
+    let result = f
+        .orders
+        .mock_auths(&signed_by(&f.owner, &fill))
+        .try_fill(&id, &f.filler);
+    assert!(result.is_err(), "the order was filled without the filler");
+    f.orders
+        .mock_auths(&signed_by(&f.filler, &fill))
+        .fill(&id, &f.filler);
+    assert_eq!(f.orders.order(&id).status, Status::Filled);
+
+    env.mock_all_auths();
+    let second = f.place();
+    let cancel = MockAuthInvoke {
+        contract,
+        fn_name: "cancel",
+        args: (second,).into_val(env),
+        sub_invokes: &[],
+    };
+    f.orders
+        .mock_auths(&signed_by(&f.owner, &cancel))
+        .cancel(&second);
+    assert_eq!(f.orders.order(&second).status, Status::Cancelled);
 }

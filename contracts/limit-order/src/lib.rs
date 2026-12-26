@@ -191,6 +191,7 @@ impl LimitOrder {
     /// Returns the order's USDC, with what it earned, to its owner.
     pub fn cancel(env: Env, id: u32) -> Result<(), Error> {
         let mut order = read_order(&env, id)?;
+        order.owner.require_auth();
         order.status = Status::Cancelled;
         write_order(&env, id, &order);
 
