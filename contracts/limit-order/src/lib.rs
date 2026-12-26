@@ -9,6 +9,9 @@ use soroban_sdk::{
 
 // Blend request types.
 const SUPPLY: u32 = 0;
+const WITHDRAW: u32 = 1;
+/// Blend's exchange rates (`b_rate`) carry 12 decimals.
+const RATE_SCALE: i128 = 1_000_000_000_000;
 
 /// Ledgers in a day, at one ledger every five seconds.
 const DAY: u32 = 17_280;
@@ -68,6 +71,16 @@ pub struct Placed {
     pub owner: Address,
     pub usdc_amount: i128,
     pub xlm_amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Cancelled {
+    #[topic]
+    pub id: u32,
+    #[topic]
+    pub owner: Address,
+    pub usdc_returned: i128,
 }
 
 #[contract]
@@ -136,7 +149,21 @@ impl LimitOrder {
         Ok(())
     }
 
-    pub fn cancel(_env: Env, _id: u32) -> Result<(), Error> {
+    /// Returns the order's USDC, with what it earned, to its owner.
+    pub fn cancel(env: Env, id: u32) -> Result<(), Error> {
+        let mut order = read_order(&env, id)?;
+        order.status = Status::Cancelled;
+        write_order(&env, id, &order);
+
+        let returned = withdraw(&env, order.shares);
+        let usdc = token::Client::new(&env, &stored_address(&env, &DataKey::Usdc));
+        usdc.transfer(&env.current_contract_address(), &order.owner, &returned);
+        Cancelled {
+            id,
+            owner: order.owner,
+            usdc_returned: returned,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -144,8 +171,13 @@ impl LimitOrder {
         read_order(&env, id)
     }
 
-    pub fn value(_env: Env, _id: u32) -> Result<i128, Error> {
-        Ok(0)
+    /// The USDC an open order could take out of the pool now; 0 once closed.
+    pub fn value(env: Env, id: u32) -> Result<i128, Error> {
+        let order = read_order(&env, id)?;
+        if order.status != Status::Open {
+            return Ok(0);
+        }
+        Ok(value_of(&env, order.shares))
     }
 
     /// How many orders were ever placed. Ids run from 1 to this number.
@@ -171,6 +203,35 @@ fn write_order(env: &Env, id: u32, order: &Order) {
     let storage = env.storage().persistent();
     storage.set(&key, order);
     storage.extend_ttl(&key, EXTEND_BELOW, KEEP_ALIVE);
+}
+
+/// What `shares` of the supply position are worth in USDC, rounded down. The
+/// pool rounds the shares it burns for a withdrawal up, so withdrawing this
+/// amount never takes more than `shares`.
+fn value_of(env: &Env, shares: i128) -> i128 {
+    let pool = PoolClient::new(env, &stored_address(env, &DataKey::Pool));
+    let reserve = pool.get_reserve(&stored_address(env, &DataKey::Usdc));
+    shares * reserve.data.b_rate / RATE_SCALE
+}
+
+/// Takes `shares` worth of USDC out of the pool and returns what arrived.
+fn withdraw(env: &Env, shares: i128) -> i128 {
+    let usdc = stored_address(env, &DataKey::Usdc);
+    let token = token::Client::new(env, &usdc);
+    let me = env.current_contract_address();
+    let before = token.balance(&me);
+    let request = Request {
+        request_type: WITHDRAW,
+        address: usdc,
+        amount: value_of(env, shares),
+    };
+    PoolClient::new(env, &stored_address(env, &DataKey::Pool)).submit(
+        &me,
+        &me,
+        &me,
+        &vec![env, request],
+    );
+    token.balance(&me) - before
 }
 
 #[cfg(test)]

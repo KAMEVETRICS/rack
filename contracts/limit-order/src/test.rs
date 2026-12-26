@@ -15,7 +15,7 @@ use soroban_sdk::{
     vec, Address, BytesN, Env, Event as _, String, Symbol,
 };
 
-use crate::{DataKey, LimitOrder, LimitOrderClient, Placed, Status};
+use crate::{Cancelled, DataKey, LimitOrder, LimitOrderClient, Placed, Status};
 
 /// One USDC or one XLM in stroops.
 const UNIT: i128 = 1_0000000;
@@ -132,6 +132,14 @@ fn submit(
     pool.submit(user, user, user, &vec![env, request]);
 }
 
+/// Moves the ledger 30 days on, so the borrower owes a month of interest.
+fn wait_30_days(env: &Env) {
+    env.ledger().with_mut(|ledger| {
+        ledger.timestamp += 30 * 86_400;
+        ledger.sequence_number += 30 * 17_280;
+    });
+}
+
 impl Fixture<'_> {
     fn place(&self) -> u32 {
         self.orders.place(&self.owner, &DEPOSIT, &ASKED)
@@ -186,4 +194,32 @@ fn a_waiting_order_is_kept_alive() {
         assert_eq!(storage.persistent().get_ttl(&DataKey::Order(id)), days_120);
         assert_eq!(storage.instance().get_ttl(), days_120);
     });
+}
+
+#[test]
+fn cancel_returns_usdc_and_interest() {
+    let f = setup();
+    let id = f.place();
+    assert!(DEPOSIT - f.orders.value(&id) <= 1); // rounded down
+    wait_30_days(&f.env);
+    let worth = f.orders.value(&id);
+    let before = f.usdc.balance(&f.owner);
+
+    f.orders.cancel(&id);
+
+    let cancelled = Cancelled {
+        id,
+        owner: f.owner.clone(),
+        usdc_returned: worth,
+    };
+    assert_eq!(
+        f.env.events().all().filter_by_contract(&f.orders.address),
+        [cancelled.to_xdr(&f.env, &f.orders.address)]
+    );
+    assert!(worth > DEPOSIT);
+    assert_eq!(f.usdc.balance(&f.owner) - before, worth);
+    assert_eq!(f.orders.order(&id).status, Status::Cancelled);
+    assert_eq!(f.orders.value(&id), 0);
+    assert_eq!(f.usdc.balance(&f.orders.address), 0);
+    assert!(f.pool_shares() <= 1);
 }
