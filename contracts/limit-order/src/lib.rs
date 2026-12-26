@@ -12,6 +12,8 @@ const SUPPLY: u32 = 0;
 const WITHDRAW: u32 = 1;
 /// The smallest order: one USDC, in stroops.
 const MIN_USDC: i128 = 1_0000000;
+/// How far short of the deposit a fill may fall from rounding, in stroops.
+const ROUNDING: i128 = 10;
 /// Blend's exchange rates (`b_rate`) carry 12 decimals.
 const RATE_SCALE: i128 = 1_000_000_000_000;
 
@@ -266,6 +268,12 @@ fn value_of(env: &Env, shares: i128) -> i128 {
     let pool = PoolClient::new(env, &stored_address(env, &DataKey::Pool));
     let reserve = pool.get_reserve(&stored_address(env, &DataKey::Usdc));
     shares * reserve.data.b_rate / RATE_SCALE
+}
+
+/// Whether a withdrawal is the whole deposit, give or take rounding in the
+/// pool. Anything shorter means the pool has lost money.
+fn covers_deposit(received: i128, deposit: i128) -> bool {
+    received >= deposit - ROUNDING
 }
 
 /// Takes `shares` worth of USDC out of the pool and returns what arrived.

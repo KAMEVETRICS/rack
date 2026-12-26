@@ -16,7 +16,7 @@ use soroban_sdk::{
 };
 
 use crate::{
-    Cancelled, DataKey, Error, Filled, LimitOrder, LimitOrderClient, Placed, Status,
+    covers_deposit, Cancelled, DataKey, Error, Filled, LimitOrder, LimitOrderClient, Placed, Status,
 };
 
 /// One USDC or one XLM in stroops.
@@ -408,4 +408,11 @@ fn refuses_bad_amounts() {
     assert_eq!(f.orders.count(), 0);
     assert_eq!(f.usdc.balance(&f.owner), 200 * UNIT);
     assert_eq!(f.orders.place(&f.owner, &UNIT, &1), 1); // the smallest order
+}
+
+#[test]
+fn rounding_rule() {
+    assert!(covers_deposit(DEPOSIT - 10, DEPOSIT)); // 10 stroops short passes
+    assert!(!covers_deposit(DEPOSIT - 11, DEPOSIT)); // 11 fails
+    assert!(covers_deposit(DEPOSIT + 1, DEPOSIT));
 }
