@@ -30,7 +30,7 @@ Testnet only.
 
 - **Contract** (Rust, Soroban): place, fill, cancel, and read an order with its value now. It keeps one position in Blend, tracks each order's share, and stops waiting orders from expiring.
 - **Filler bot** (TypeScript): watches a public XLM price and fills orders that are in reach. A setting fixes the price for demos.
-- **Web page** (Next.js, Freighter wallet): place an order, see what it has earned, cancel.
+- **Web page** (Next.js, Varial wallet, formerly Freighter): place an order, see what it has earned, cancel.
 - **Demo script:** one command places two orders, fills one, cancels the other and prints the transaction links.
 - **Tests** against a real Blend pool inside Soroban's test setup.
 - **README:** what it is, how to run it, what is mocked, contract IDs and transaction hashes.
