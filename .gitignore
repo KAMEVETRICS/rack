@@ -1,0 +1,14 @@
+target/
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+*.secret
+.secrets/
+.soroban/
+test_snapshots/
+.superpowers/
+.DS_Store
+next-env.d.ts
+*.tsbuildinfo
