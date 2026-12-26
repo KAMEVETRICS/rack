@@ -1,11 +1,11 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Transaction, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
 import { sendAndWait, usdcBalance } from "../../common/account.ts";
 import { UNIT, formatAmount } from "../../common/amounts.ts";
 import { FILLED, OPEN, type Order, connectContract } from "../../common/contract.ts";
-import { assertOnlyTrustlines } from "../../common/faucet.ts";
+import { assertOnlyTrustlines, paysUsdc } from "../../common/faucet.ts";
 import { NETWORK_PASSPHRASE, RPC_URL, explorer } from "../../common/network.ts";
 import { fetchXlmPrice } from "../../common/price.ts";
 import deployment from "../../deployments/testnet.json";
@@ -17,9 +17,19 @@ type Notice = { bad: boolean; text: string };
 
 const server = new rpc.Server(RPC_URL);
 
+// Reading needs no signature, so one connection serves every refresh.
+let reading: ReturnType<typeof connectContract> | undefined;
+function reader() {
+  reading ??= connectContract(deployment.contractId).catch((error) => {
+    reading = undefined;
+    throw error;
+  });
+  return reading;
+}
+
 /** The connected account's orders, newest first, with what each open one is worth now. */
 async function readOrders(owner: string): Promise<Row[]> {
-  const contract = await connectContract(deployment.contractId);
+  const contract = await reader();
   const ids = Array.from({ length: await contract.count() }, (_, i) => i + 1);
   const all = await Promise.all(ids.map(async (id) => ({ id, order: await contract.getOrder(id) })));
   const mine = all.filter(({ order }) => order.owner === owner).reverse();
@@ -40,8 +50,12 @@ export default function Page() {
 
   const form = readOrderForm(amount, price);
 
+  const latestRead = useRef(0);
   const refresh = useCallback(async (owner: string) => {
+    const read = ++latestRead.current;
     const [held, orders] = await Promise.all([usdcBalance(server, owner), readOrders(owner)]);
+    // A slower, older read must not replace a newer one.
+    if (read !== latestRead.current) return;
     setBalance(held ?? 0n);
     setRows(orders);
   }, []);
@@ -91,6 +105,11 @@ export default function Page() {
       const built = TransactionBuilder.fromXDR(body.xdr, NETWORK_PASSPHRASE) as Transaction;
       // The faucet wrote this transaction, so check it before asking the wallet to sign.
       assertOnlyTrustlines(built, owner);
+      if (!paysUsdc(built, owner)) {
+        throw new Problem(
+          "Blend's faucet only gives test USDC to an account with no USDC trustline. Remove the trustline in your wallet, or use another testnet account.",
+        );
+      }
       const { signedTxXdr, error } = await signWith(owner)(body.xdr);
       if (error) throw new Error(error.message);
       await sendAndWait(server, TransactionBuilder.fromXDR(signedTxXdr, NETWORK_PASSPHRASE) as Transaction);
@@ -146,11 +165,16 @@ export default function Page() {
 
       <form onSubmit={place} noValidate>
         <p className="sentence">
-          Spend{" "}
-          <input aria-label="USDC to spend" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />{" "}
-          USDC on XLM at{" "}
-          <input aria-label="Price per XLM, in USDC" inputMode="decimal" placeholder="0.17" value={price} onChange={(e) => setPrice(e.target.value)} />{" "}
-          USDC each.
+          <span>
+            Spend{" "}
+            <input aria-label="USDC to spend" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />{" "}
+            USDC on XLM
+          </span>{" "}
+          <span>
+            at{" "}
+            <input aria-label="Price per XLM, in USDC" inputMode="decimal" placeholder="0.17" value={price} onChange={(e) => setPrice(e.target.value)} />{" "}
+            USDC each.
+          </span>
         </p>
         <div className="preview">
           {"problem" in form ? (
@@ -180,9 +204,11 @@ export default function Page() {
       {address && balance !== undefined && (
         <div className="funds">
           <p>{balance === 0n ? "You have no test USDC yet." : `You have ${short(balance)} test USDC.`}</p>
-          <button type="button" className={balance === 0n ? undefined : "quiet"} onClick={() => claim(address)} disabled={!!busy}>
-            Get test USDC
-          </button>
+          {balance === 0n && (
+            <button type="button" onClick={() => claim(address)} disabled={!!busy}>
+              Get test USDC
+            </button>
+          )}
         </div>
       )}
 

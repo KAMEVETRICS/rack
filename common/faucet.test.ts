@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Account, Asset, Keypair, Networks, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-import { assertOnlyTrustlines } from "./faucet.ts";
+import { assertOnlyTrustlines, paysUsdc } from "./faucet.ts";
 import { USDC_ISSUER } from "./network.ts";
 
 const faucet = Keypair.random().publicKey();
@@ -29,5 +29,21 @@ test("a faucet transaction that asks for anything else is refused", () => {
     transaction(me, gift),
   ]) {
     assert.throws(() => assertOnlyTrustlines(bad, me), /not signing/);
+  }
+});
+
+// The faucet leaves out any token the account already has a trustline for.
+test("only a faucet transaction that pays us test USDC is worth signing", () => {
+  assert.equal(paysUsdc(transaction(faucet, trust, gift), me), true);
+  const blnd = new Asset("BLND", USDC_ISSUER);
+  const onlyOtherTokens = transaction(
+    faucet,
+    Operation.changeTrust({ asset: blnd, source: me }),
+    Operation.payment({ destination: me, asset: blnd, amount: "1000" }),
+  );
+  const paysSomeoneElse = transaction(faucet, Operation.payment({ destination: faucet, asset: usdc, amount: "1000" }));
+  const nothingInIt = transaction(faucet);
+  for (const useless of [onlyOtherTokens, paysSomeoneElse, nothingInIt]) {
+    assert.equal(paysUsdc(useless, me), false);
   }
 });

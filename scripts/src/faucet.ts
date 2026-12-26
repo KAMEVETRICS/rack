@@ -1,7 +1,7 @@
 // Gets an account ready to hold test USDC, using Blend's public testnet faucet.
 import { BASE_FEE, Keypair, Operation, Transaction, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
 import { sendAndWait, usdcAsset, usdcBalance } from "../../common/account.ts";
-import { assertOnlyTrustlines } from "../../common/faucet.ts";
+import { assertOnlyTrustlines, paysUsdc } from "../../common/faucet.ts";
 import { FAUCET_URL, NETWORK_PASSPHRASE, RPC_URL } from "../../common/network.ts";
 
 /** Claims test USDC from the faucet. Returns the transaction hash. */
@@ -12,6 +12,9 @@ export async function getTestUsdc(keypair: Keypair, server = new rpc.Server(RPC_
   const tx = TransactionBuilder.fromXDR(body, NETWORK_PASSPHRASE);
   if (!(tx instanceof Transaction)) throw new Error("the faucet sent an unexpected kind of transaction; not signing");
   assertOnlyTrustlines(tx, keypair.publicKey());
+  if (!paysUsdc(tx, keypair.publicKey())) {
+    throw new Error("the faucet gives no USDC to an account that already has a USDC trustline; use a new account");
+  }
   tx.sign(keypair);
   return sendAndWait(server, tx);
 }

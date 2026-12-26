@@ -14,3 +14,17 @@ export function assertOnlyTrustlines(tx: Transaction, me: string): void {
     if (!trustline) throw new Error(`the faucet asks for more than a trustline (${operation.type}); not signing`);
   }
 }
+
+/**
+ * The faucet leaves out any token the account already has a trustline for. Such an account
+ * gets a transaction with no USDC in it, or with nothing at all, which is not worth signing.
+ */
+export function paysUsdc(tx: Transaction, me: string): boolean {
+  return tx.operations.some(
+    (operation) =>
+      operation.type === "payment" &&
+      operation.destination === me &&
+      operation.asset.getCode() === "USDC" &&
+      operation.asset.getIssuer() === USDC_ISSUER,
+  );
+}
