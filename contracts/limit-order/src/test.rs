@@ -7,6 +7,7 @@ use blend_contract_sdk::{
 };
 use sep_40_oracle::testutils::{Asset, MockPriceOracleClient, MockPriceOracleWASM};
 use soroban_sdk::{
+    contracttype,
     testutils::{
         storage::{Instance as _, Persistent as _},
         Address as _, BytesN as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
@@ -132,6 +133,24 @@ fn submit(
         amount,
     };
     pool.submit(user, user, user, &vec![env, request]);
+}
+
+/// Blend's storage key for a reserve's exchange rates, so a test can change them.
+#[contracttype]
+enum PoolKey {
+    ResData(Address),
+}
+
+/// Does what Blend does when it writes off bad debt: every supplier's share of
+/// the USDC reserve is worth 1% less.
+fn lose_one_percent(f: &Fixture) {
+    f.env.as_contract(&f.pool.address, || {
+        let storage = f.env.storage().persistent();
+        let key = PoolKey::ResData(f.usdc.address.clone());
+        let mut reserve: pool::ReserveData = storage.get(&key).unwrap();
+        reserve.b_rate = reserve.b_rate * 99 / 100;
+        storage.set(&key, &reserve);
+    });
 }
 
 /// Moves the ledger 30 days on, so the borrower owes a month of interest.
@@ -415,4 +434,25 @@ fn rounding_rule() {
     assert!(covers_deposit(DEPOSIT - 10, DEPOSIT)); // 10 stroops short passes
     assert!(!covers_deposit(DEPOSIT - 11, DEPOSIT)); // 11 fails
     assert!(covers_deposit(DEPOSIT + 1, DEPOSIT));
+}
+
+#[test]
+fn a_pool_loss_refuses_the_fill_but_not_the_cancel() {
+    let f = setup();
+    let id = f.place();
+    lose_one_percent(&f);
+
+    assert_eq!(
+        f.orders.try_fill(&id, &f.filler),
+        Err(Ok(Error::Shortfall))
+    );
+    assert_eq!(f.orders.order(&id).status, Status::Open);
+    assert_eq!(f.xlm.balance(&f.filler), 1_000 * UNIT);
+    assert_eq!(f.xlm.balance(&f.owner), 0);
+
+    let before = f.usdc.balance(&f.owner);
+    f.orders.cancel(&id);
+    let returned = f.usdc.balance(&f.owner) - before;
+    assert!(returned < DEPOSIT);
+    assert!(returned >= 99 * UNIT - 10);
 }

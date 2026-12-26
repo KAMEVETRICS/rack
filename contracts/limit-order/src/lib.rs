@@ -173,6 +173,10 @@ impl LimitOrder {
         write_order(&env, id, &order);
 
         let received = withdraw(&env, order.shares);
+        if !covers_deposit(received, order.usdc_amount) {
+            // Returning an error undoes the withdrawal and the status change.
+            return Err(Error::Shortfall);
+        }
         let xlm = token::Client::new(&env, &stored_address(&env, &DataKey::Xlm));
         xlm.transfer(&filler, &order.owner, &order.xlm_amount);
 
