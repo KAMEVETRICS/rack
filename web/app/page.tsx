@@ -9,7 +9,7 @@ import { assertOnlyTrustlines, paysUsdc } from "../../common/faucet.ts";
 import { NETWORK_PASSPHRASE, RPC_URL, explorer } from "../../common/network.ts";
 import { fetchXlmPrice } from "../../common/price.ts";
 import deployment from "../../deployments/testnet.json";
-import { Problem, earned, marketNote, plainError, readOrderForm, short, showPrice } from "../lib/view.ts";
+import { Problem, earned, marketNote, overpays, plainError, readOrderForm, short, showPrice, suggestPrice } from "../lib/view.ts";
 import { connectWallet, signWith } from "../lib/wallet.ts";
 
 type Row = { id: number; order: Order; value: bigint };
@@ -49,6 +49,8 @@ export default function Page() {
   const [notice, setNotice] = useState<Notice>();
 
   const form = readOrderForm(amount, price);
+  const limit = "problem" in form ? undefined : (form.usdc * UNIT) / form.xlm;
+  const tooDear = limit !== undefined && overpays(limit, market);
 
   const latestRead = useRef(0);
   const refresh = useCallback(async (owner: string) => {
@@ -123,7 +125,7 @@ export default function Page() {
 
   function place(event: FormEvent) {
     event.preventDefault();
-    if (!address) return;
+    if (!address || tooDear) return;
     if ("problem" in form) return setNotice({ bad: true, text: form.problem });
     if ((balance ?? 0n) < form.usdc) {
       return setNotice({ bad: true, text: `This order needs ${short(form.usdc)} test USDC and you have ${short(balance ?? 0n)}.` });
@@ -172,7 +174,7 @@ export default function Page() {
           </span>{" "}
           <span>
             at{" "}
-            <input aria-label="Price per XLM, in USDC" inputMode="decimal" placeholder="0.17" value={price} onChange={(e) => setPrice(e.target.value)} />{" "}
+            <input aria-label="Price per XLM, in USDC" inputMode="decimal" placeholder={suggestPrice(market)} value={price} onChange={(e) => setPrice(e.target.value)} />{" "}
             USDC each.
           </span>
         </p>
@@ -182,12 +184,12 @@ export default function Page() {
           ) : (
             <>
               <p>You get {short(form.xlm)} XLM when the order fills, plus the interest.</p>
-              <p className="muted">{marketNote((form.usdc * UNIT) / form.xlm, market)}</p>
+              <p className={tooDear ? "bad" : "muted"}>{marketNote(limit!, market)}</p>
             </>
           )}
         </div>
         <div className="actions">
-          <button type="submit" disabled={!address || !!busy}>
+          <button type="submit" disabled={!address || !!busy || tooDear}>
             Place order
           </button>
           {!address && <span className="muted">Connect Varial, formerly Freighter, to place it.</span>}
@@ -252,7 +254,8 @@ export default function Page() {
       <footer>
         <p>
           Your USDC is lent on Blend while the order waits. Anyone can fill it by sending you the XLM, and you can cancel
-          at any time. Interest changes with what borrowers pay, so nothing here is a promised rate.
+          it yourself. If Blend has lent all its USDC out, both wait until some comes back. Interest changes with what
+          borrowers pay, so nothing here is a promised rate.
         </p>
         <p>
           Test money only. <a href={explorer("contract", deployment.contractId)}>See the contract on Stellar Expert</a>.

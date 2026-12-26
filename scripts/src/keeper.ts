@@ -1,6 +1,6 @@
 // The filler bot: fills an open order when the market price of XLM is below the order's limit.
 //   npm run keeper                      watch the public price
-//   npm run keeper -- --price 0.19      use a fixed price (testnet demos)
+//   npm run keeper -- --price 0.095     use a fixed price (testnet demos)
 //   npm run keeper -- --once            look once, then stop
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";

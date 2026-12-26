@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Problem, earned, marketNote, plainError, readOrderForm, short, showPrice } from "../lib/view.ts";
+import { Problem, earned, marketNote, overpays, plainError, readOrderForm, short, showPrice, suggestPrice } from "../lib/view.ts";
 
 test("a filled-in form gives the amounts to send", () => {
   assert.deepEqual(readOrderForm("10", "0.2"), { usdc: 100_000_000n, xlm: 500_000_000n });
@@ -27,8 +27,20 @@ test("rounding dust is not shown as a loss, a real loss is", () => {
 
 test("the typed price is compared with the market price", () => {
   assert.match(marketNote(1_700_000n, 0.19), /0\.19 USDC now.*10\.5% lower/);
-  assert.match(marketNote(2_000_000n, 0.19), /right away/);
+  assert.match(marketNote(2_000_000n, 0.19), /choose a price below it/);
   assert.equal(marketNote(2_000_000n, Number.NaN), "");
+});
+
+test("a price that is not below today's is refused, since a fill pays the typed price", () => {
+  assert.equal(overpays(17_000_000n, 0.19), true); // 1.7 typed for 0.17
+  assert.equal(overpays(1_900_000n, 0.19), true);
+  assert.equal(overpays(1_700_000n, 0.19), false);
+  assert.equal(overpays(17_000_000n, Number.NaN), false); // no market price to compare with
+});
+
+test("the price hint is a little under today's, so it would not be refused", () => {
+  assert.equal(suggestPrice(0.117), "0.105");
+  assert.equal(suggestPrice(Number.NaN), "0.10"); // no market price
 });
 
 test("errors are turned into plain sentences", () => {

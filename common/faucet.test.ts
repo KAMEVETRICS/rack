@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Account, Asset, Keypair, Networks, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
+import { Account, Asset, Keypair, MuxedAccount, Networks, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { assertOnlyTrustlines, paysUsdc } from "./faucet.ts";
 import { USDC_ISSUER } from "./network.ts";
 
@@ -30,6 +30,20 @@ test("a faucet transaction that asks for anything else is refused", () => {
   ]) {
     assert.throws(() => assertOnlyTrustlines(bad, me), /not signing/);
   }
+});
+
+test("our account written as a muxed address is still our account", () => {
+  const muxed = new MuxedAccount(new Account(me, "1"), "7");
+  const payOut = Operation.payment({ destination: faucet, asset: Asset.native(), amount: "1", source: muxed.accountId() });
+  const sentByUs = new TransactionBuilder(muxed, { fee: "100", networkPassphrase: Networks.TESTNET })
+    .addOperation(gift)
+    .setTimeout(30)
+    .build();
+  // Read it back from XDR, as the page and the script do.
+  const read = (tx: ReturnType<typeof transaction>) =>
+    TransactionBuilder.fromXDR(tx.toXDR(), Networks.TESTNET) as ReturnType<typeof transaction>;
+  assert.throws(() => assertOnlyTrustlines(read(transaction(faucet, trust, payOut)), me), /not signing/);
+  assert.throws(() => assertOnlyTrustlines(read(sentByUs), me), /not signing/);
 });
 
 // The faucet leaves out any token the account already has a trustline for.

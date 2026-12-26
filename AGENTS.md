@@ -1,6 +1,6 @@
 # How to run
 
-Node.js 20.9 or newer. No API keys, no environment variables.
+Node.js 22.12 or newer. No API keys, no environment variables.
 
 1. `npm install`
 2. `npm run demo` runs the whole flow on Stellar testnet: two orders placed, one filled, one cancelled, with a link for every transaction.

@@ -32,10 +32,10 @@ await ensureUsdcTrustline(server, filler);
 const asOwner = await connect(owner);
 const asFiller = await connect(filler);
 
-const first = await asOwner.place(10n * UNIT, 50n * UNIT);
-console.log(`order ${first.id}: 10 USDC for 50 XLM (0.20 per XLM)\n  ${link(first.tx)}`);
-const second = await asOwner.place(5n * UNIT, 30n * UNIT);
-console.log(`order ${second.id}: 5 USDC for 30 XLM (about 0.167 per XLM)\n  ${link(second.tx)}`);
+const first = await asOwner.place(10n * UNIT, 100n * UNIT);
+console.log(`order ${first.id}: 10 USDC for 100 XLM (0.10 per XLM)\n  ${link(first.tx)}`);
+const second = await asOwner.place(5n * UNIT, (625n * UNIT) / 10n);
+console.log(`order ${second.id}: 5 USDC for 62.5 XLM (0.08 per XLM)\n  ${link(second.tx)}`);
 
 console.log("\nboth orders are lent on Blend; waiting 30 seconds");
 await sleep(30_000);
@@ -45,9 +45,9 @@ for (const { id } of [first, second]) {
   console.log(`order ${id}: worth ${formatAmount(value)} USDC, earned ${formatAmount(value - order.usdc_amount)} so far`);
 }
 
-console.log("\nthe bot looks once, with XLM at 0.19: only the first order's price is reached");
+console.log("\nthe bot looks once, with XLM at 0.095: only the first order's price is reached");
 const before = await balances(owner);
-const filled = await runPass(asFiller, 0.19, { ids: [first.id, second.id] });
+const filled = await runPass(asFiller, 0.095, { ids: [first.id, second.id] });
 for (const { id, tx } of filled) console.log(`  order ${id}: ${link(tx)}`);
 const after = await balances(owner);
 console.log(`the owner received ${formatAmount(after.xlm - before.xlm)} XLM and ${formatAmount(after.usdc - before.usdc)} USDC of interest`);

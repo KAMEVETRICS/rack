@@ -112,6 +112,10 @@ a:focus-visible {
   margin: 0.75rem 0 1.25rem;
 }
 
+.preview .bad {
+  color: var(--bad);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,4 @@
-import { Asset, type Transaction } from "@stellar/stellar-sdk";
+import { Asset, type Transaction, extractBaseAddress } from "@stellar/stellar-sdk";
 import { USDC_ISSUER } from "./network.ts";
 
 /**
@@ -6,9 +6,11 @@ import { USDC_ISSUER } from "./network.ts";
  * it may do with our account is open trustlines to the faucet's own test tokens.
  */
 export function assertOnlyTrustlines(tx: Transaction, me: string): void {
-  if (tx.source === me) throw new Error("the faucet wants our account to send the transaction; not signing");
+  // An account can also be written as a muxed "M..." address, which our signature covers too.
+  const ours = (address: string) => extractBaseAddress(address) === me;
+  if (ours(tx.source)) throw new Error("the faucet wants our account to send the transaction; not signing");
   for (const operation of tx.operations) {
-    if ((operation.source ?? tx.source) !== me) continue;
+    if (!ours(operation.source ?? tx.source)) continue;
     const trustline =
       operation.type === "changeTrust" && operation.line instanceof Asset && operation.line.getIssuer() === USDC_ISSUER;
     if (!trustline) throw new Error(`the faucet asks for more than a trustline (${operation.type}); not signing`);

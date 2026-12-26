@@ -27,12 +27,21 @@ export function earned(value: bigint, deposit: bigint): bigint {
   return difference < 0n && difference >= -ROUNDING ? 0n : difference;
 }
 
+/** A fill pays the typed price, so one that is not below today's is taken at once and overpays. */
+export function overpays(price: bigint, market: number): boolean {
+  return market > 0 && Number(price) / Number(UNIT) >= market;
+}
+
+/** The hint in the empty price field: about 10% under today's price. */
+export function suggestPrice(market: number): string {
+  return market > 0 ? (market * 0.9).toPrecision(3) : "0.10";
+}
+
 export function marketNote(price: bigint, market: number): string {
   if (!(market > 0)) return "";
-  const limit = Number(price) / Number(UNIT);
   const now = `XLM costs about ${Number(market.toFixed(4))} USDC now.`;
-  if (limit >= market) return `${now} Your price is not below that, so a filler can take the order right away.`;
-  return `${now} Your price is ${(100 * (1 - limit / market)).toFixed(1)}% lower.`;
+  if (overpays(price, market)) return `${now} A fill pays your price, so choose a price below it.`;
+  return `${now} Your price is ${(100 * (1 - Number(price) / Number(UNIT) / market)).toFixed(1)}% lower.`;
 }
 
 export function plainError(error: unknown): string {

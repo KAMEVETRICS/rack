@@ -8,7 +8,7 @@ Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hac
 
 ## How to run
 
-You need Node.js 20.9 or newer. There are no API keys and no environment variables.
+You need Node.js 22.12 or newer. There are no API keys and no environment variables.
 
 ```sh
 git clone https://github.com/kamevetrics/earning-limit-orders
@@ -17,7 +17,7 @@ npm install
 npm run demo
 ```
 
-`npm run demo` is the whole story on testnet. It makes its own test accounts on the first run, funds them from friendbot and Blend's faucet, places two orders, waits 30 seconds, lets the filler bot fill one at a set price of 0.19 USDC per XLM, cancels the other, and prints a Stellar Expert link for each step. Keys land in `.secrets/`, which git ignores.
+`npm run demo` is the whole story on testnet. It makes its own test accounts on the first run, funds them from friendbot and Blend's faucet, places two orders, waits 30 seconds, lets the filler bot fill one at a set price of 0.095 USDC per XLM, cancels the other, and prints a Stellar Expert link for each step. Keys land in `.secrets/`, which git ignores.
 
 ### The web page
 
@@ -33,15 +33,15 @@ Blend's faucet only gives USDC to an account with no USDC trustline. If yours ha
 
 ```sh
 npm run keeper                          # reads CoinGecko's XLM price every 15 seconds
-npm run keeper -- --price 0.19 --once   # one pass at a price you choose
+npm run keeper -- --price 0.095 --once  # one pass at a price you choose
 ```
 
-It fills every open order on the shared testnet contract once XLM is at least 0.3% under that order's price, not only your orders. It pays the XLM from its own test account and gets the order's USDC.
+It fills every open order on the shared testnet contract once XLM is at least 0.3% under that order's price, not only your orders. It pays the XLM from its own test account and gets the order's USDC. To watch your own order fill, give it a `--price` a bit under yours.
 
 ### Tests
 
 ```sh
-npm test            # 24 tests: amounts, page rules, bot, faucet check, price feed
+npm test            # 27 tests: amounts, page rules, bot, faucet check, price feed
 npm run typecheck
 cargo test          # 12 contract tests against a real Blend v2 pool in Soroban's test host
 ```
@@ -90,10 +90,10 @@ One demo run on 26 December 2026:
 
 | Step | Transaction |
 | --- | --- |
-| Order 8 placed: 10 USDC for 50 XLM | [`2214abf2`](https://stellar.expert/explorer/testnet/tx/2214abf24a55a4a8dcdcaa34f6e453bb44b6d1606e834adcbb44f10dc888d3c5) |
-| Order 9 placed: 5 USDC for 30 XLM | [`dce80e99`](https://stellar.expert/explorer/testnet/tx/dce80e992f277ab05fb3ba9d3d92f4c3ce2f0c6b7d7e0be71c38e75a759c3286) |
-| Order 8 filled: the owner got 50 XLM and 0.0000034 USDC of interest | [`8fef8f10`](https://stellar.expert/explorer/testnet/tx/8fef8f1086bc676c3e02636a769c6d596cc8ddbb04db821e12ab1b4741f38ccf) |
-| Order 9 cancelled: the owner got back 5.0000017 USDC | [`1de36d08`](https://stellar.expert/explorer/testnet/tx/1de36d08466be8a81c42c6c16df7c29e9fbf5df385756bdb3c7be7e54c96d501) |
+| Order 14 placed: 10 USDC for 100 XLM | [`604a79a3`](https://stellar.expert/explorer/testnet/tx/604a79a346cd62c518f5e8cc349cc9db34df0ed5dc57a6883539e80433d44f9c) |
+| Order 15 placed: 5 USDC for 62.5 XLM | [`2100fd8b`](https://stellar.expert/explorer/testnet/tx/2100fd8b97c67fa6f839a330423c43269a998e822ef510928e62a10f3df9a974) |
+| Order 14 filled: the owner got 100 XLM and 0.0000034 USDC of interest | [`44d902c9`](https://stellar.expert/explorer/testnet/tx/44d902c94bc4a8928bb60a503725f373ac9563d37bbc71cf5158d969d8945c2b) |
+| Order 15 cancelled: the owner got back 5.0000016 USDC | [`1cca5c50`](https://stellar.expert/explorer/testnet/tx/1cca5c502ee6edfa80b4e82342f41a3bb80855cc27374a72a516a70bbbc0d522) |
 | Contract code uploaded | [`6a8599ed`](https://stellar.expert/explorer/testnet/tx/6a8599edf97c08af02e2f7d7e36c38f38ba57ee11181a89a07dbdef92ff41952) |
 | Contract created | [`cffee6b7`](https://stellar.expert/explorer/testnet/tx/cffee6b751fddd5ed310193e51e349ea6335e9faac7d522f2390374203b1417a) |
 
@@ -106,14 +106,15 @@ The interest is tiny because those orders waited half a minute. Testnet rates sa
 - The bot counts 1 USDC as 1 US dollar.
 - The USDC here is Blend's testnet token, not Circle's.
 - In the contract tests the Blend pool is real, and the price oracle that Blend reads is a mock.
-- The web page has been run in a headless browser with a stand-in wallet, not yet with the Varial extension.
+- The web page has been run in a headless browser with a stand-in wallet and a stand-in price, not yet with the Varial extension or CoinGecko.
 
 ## Known limits
 
 - Testnet only, and nobody has audited the contract.
 - It buys XLM with USDC. No selling, no other pairs, no partial fills.
 - Somebody has to fill. With no bot running, orders wait and keep earning.
-- As with any limit order, it fills at your price even if XLM has fallen well below it.
+- A fill always pays your price, even if XLM has since fallen well below it. The web page won't take a price above today's, though only while it can read today's price. The contract never checks.
+- A testnet reset would wipe the contract. `npm run build:contract` and `npm run deploy` put it back; Blend's new addresses would go in `common/network.ts`.
 - If all of Blend's USDC is borrowed, fills and cancels wait until some comes back.
 - Rounding inside Blend can leave a filler up to 10 stroops (0.000001 USDC) short.
 - An order's storage is kept alive for 120 days after it's placed. After that Stellar archives it, and it has to be restored before anyone can fill or cancel it.
