@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Keypair, Networks, rpc } from "@stellar/stellar-sdk";
+import { Keypair, Networks, type Transaction, rpc } from "@stellar/stellar-sdk";
 
 // Testnet only.
 export const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -56,4 +56,20 @@ export async function ensureFunded(server: rpc.Server, publicKey: string): Promi
   } catch {
     await server.fundAddress(publicKey);
   }
+}
+
+/** Sends a signed transaction and waits for it to succeed. Returns its hash. */
+export async function sendAndWait(server: rpc.Server, tx: Transaction): Promise<string> {
+  const sent = await server.sendTransaction(tx);
+  if (sent.status !== "PENDING") throw new Error(`transaction was not accepted: ${sent.status}`);
+  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+  if (done.status !== "SUCCESS") throw new Error(`transaction ${sent.hash} ended as ${done.status}`);
+  return sent.hash;
+}
+
+/** A stroop amount (7 decimals) as text. */
+export function formatAmount(stroops: bigint): string {
+  const size = stroops < 0n ? -stroops : stroops;
+  const fraction = (size % 10_000_000n).toString().padStart(7, "0");
+  return `${stroops < 0n ? "-" : ""}${size / 10_000_000n}.${fraction}`;
 }

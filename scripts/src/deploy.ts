@@ -4,7 +4,7 @@ import path from "node:path";
 import { BASE_FEE, Keypair, Operation, TransactionBuilder, contract, hash, rpc } from "@stellar/stellar-sdk";
 import {
   BLEND_POOL, DEPLOYMENT_FILE, NETWORK_PASSPHRASE, RPC_URL, USDC, WASM_FILE, XLM,
-  type Deployment, ensureFunded, loadOrCreateKeypair,
+  type Deployment, ensureFunded, loadOrCreateKeypair, sendAndWait,
 } from "./config.ts";
 
 async function uploadWasm(server: rpc.Server, source: Keypair, wasm: Buffer): Promise<string> {
@@ -15,11 +15,7 @@ async function uploadWasm(server: rpc.Server, source: Keypair, wasm: Buffer): Pr
     .build();
   const tx = await server.prepareTransaction(built);
   tx.sign(source);
-  const sent = await server.sendTransaction(tx);
-  if (sent.status !== "PENDING") throw new Error(`upload was not accepted: ${sent.status}`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
-  if (done.status !== "SUCCESS") throw new Error(`upload ${sent.hash} ended as ${done.status}`);
-  return sent.hash;
+  return sendAndWait(server, tx);
 }
 
 if (!existsSync(WASM_FILE)) {
