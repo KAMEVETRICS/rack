@@ -38,7 +38,7 @@ export function marketNote(price: bigint, market: number): string {
 export function plainError(error: unknown): string {
   if (error instanceof Problem) return error.message;
   const message = (error as { message?: string } | null)?.message ?? String(error);
-  if (/reject|declin/i.test(message)) return "You declined it in Freighter, so nothing was sent.";
+  if (/reject|declin/i.test(message)) return "You declined it in your wallet, so nothing was sent.";
   if (message.startsWith("refused: ")) return message.slice("refused: ".length);
   // Token and Blend error codes: a balance is too low, or Blend has lent out its USDC.
   if (/Error\(Contract, #(10|12\d\d)\)/.test(message)) {

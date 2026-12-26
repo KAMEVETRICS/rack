@@ -1,0 +1,221 @@
+:root {
+  --paper: #edf1ef;
+  --ink: #11262c;
+  --muted: #4d6268;
+  --rule: #c3d0cc;
+  --action: #2b3fc4;
+  --earn: #08734a;
+  --bad: #94340f;
+  --display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.55 "Instrument Sans Variable", system-ui, sans-serif;
+}
+
+main {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 4rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 3.5rem;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  line-height: 1.1;
+}
+
+h1 {
+  font-size: clamp(2.1rem, 7vw, 3.1rem);
+  letter-spacing: -0.015em;
+  margin: 0 0 2.25rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+  margin: 3.5rem 0 0.75rem;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--action);
+}
+
+.name {
+  font-family: var(--display);
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.wallet {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* The order is one sentence with two blanks to fill in. */
+.sentence {
+  font-family: var(--display);
+  font-size: clamp(1.45rem, 4.8vw, 1.9rem);
+  line-height: 2;
+}
+
+.sentence input {
+  width: 5ch;
+  padding: 0 0.15ch;
+  border: 0;
+  border-bottom: 3px solid var(--action);
+  border-radius: 0;
+  background: transparent;
+  color: var(--action);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+
+input:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 3px;
+}
+
+.preview {
+  min-height: 3.2rem;
+  margin: 0.75rem 0 1.25rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+button {
+  padding: 0.75rem 1.15rem;
+  border: 2px solid var(--action);
+  border-radius: 6px;
+  background: var(--action);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+button.quiet {
+  padding: 0.45rem 0.8rem;
+  background: transparent;
+  color: var(--action);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.notice {
+  margin-top: 1.5rem;
+  padding-left: 0.9rem;
+  border-left: 4px solid var(--earn);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.notice.bad {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.funds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.orders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.orders li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 1.1rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.terms {
+  font-weight: 600;
+}
+
+.earned {
+  text-align: right;
+}
+
+.earned strong {
+  display: block;
+  color: var(--earn);
+  font-family: var(--display);
+  font-size: 1.55rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.earned span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+footer {
+  margin-top: 4rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+footer p + p {
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 34rem) {
+  .orders li {
+    grid-template-columns: 1fr;
+  }
+
+  .earned {
+    text-align: left;
+  }
+
+  .orders button {
+    justify-self: start;
+  }
+}
