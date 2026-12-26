@@ -10,6 +10,8 @@ use soroban_sdk::{
 // Blend request types.
 const SUPPLY: u32 = 0;
 const WITHDRAW: u32 = 1;
+/// The smallest order: one USDC, in stroops.
+const MIN_USDC: i128 = 1_0000000;
 /// Blend's exchange rates (`b_rate`) carry 12 decimals.
 const RATE_SCALE: i128 = 1_000_000_000_000;
 
@@ -116,6 +118,9 @@ impl LimitOrder {
         xlm_amount: i128,
     ) -> Result<u32, Error> {
         owner.require_auth();
+        if usdc_amount < MIN_USDC || xlm_amount <= 0 {
+            return Err(Error::BadAmount);
+        }
         let pool = PoolClient::new(&env, &stored_address(&env, &DataKey::Pool));
         let usdc = stored_address(&env, &DataKey::Usdc);
         let token = token::Client::new(&env, &usdc);

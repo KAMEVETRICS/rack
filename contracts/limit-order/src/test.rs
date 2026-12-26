@@ -385,3 +385,27 @@ fn an_order_closes_once() {
     assert_eq!(f.xlm.balance(&f.owner), ASKED);
     assert!(f.pool_shares() >= f.orders.order(&open).shares);
 }
+
+#[test]
+fn refuses_bad_amounts() {
+    let f = setup();
+
+    let too_small = UNIT - 1; // under one USDC
+    for (usdc, xlm) in [
+        (too_small, ASKED),
+        (0, ASKED),
+        (-DEPOSIT, ASKED),
+        (DEPOSIT, 0),
+        (DEPOSIT, -1),
+    ] {
+        assert_eq!(
+            f.orders.try_place(&f.owner, &usdc, &xlm),
+            Err(Ok(Error::BadAmount)),
+            "usdc {usdc}, xlm {xlm}"
+        );
+    }
+
+    assert_eq!(f.orders.count(), 0);
+    assert_eq!(f.usdc.balance(&f.owner), 200 * UNIT);
+    assert_eq!(f.orders.place(&f.owner, &UNIT, &1), 1); // the smallest order
+}
