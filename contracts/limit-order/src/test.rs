@@ -496,3 +496,17 @@ fn no_free_cash_leaves_order_open() {
     f.orders.cancel(&id);
     assert!(f.usdc.balance(&f.owner) >= owner_usdc + DEPOSIT - 1);
 }
+
+#[test]
+fn every_error_says_what_went_wrong() {
+    use soroban_sdk::xdr::{Limits, ReadXdr, ScSpecEntry};
+    // Wallets and scripts show these descriptions when the contract refuses a call.
+    let entry = ScSpecEntry::from_xdr(Error::spec_xdr(), Limits::none()).unwrap();
+    let ScSpecEntry::UdtErrorEnumV0(errors) = entry else {
+        panic!("not an error list");
+    };
+    assert_eq!(errors.cases.len(), 4);
+    for case in errors.cases.iter() {
+        assert!(!case.doc.is_empty(), "{:?} has no description", case.name);
+    }
+}

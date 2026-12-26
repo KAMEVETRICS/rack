@@ -50,9 +50,13 @@ pub struct Order {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Error {
+    /// Use at least 1 USDC and ask for more than 0 XLM.
     BadAmount = 1,
+    /// There is no order with that number.
     NotFound = 2,
+    /// The order was already filled or cancelled.
     NotOpen = 3,
+    /// Blend returned less than the deposit, so the order cannot be filled. It can still be cancelled.
     Shortfall = 4,
 }
 
