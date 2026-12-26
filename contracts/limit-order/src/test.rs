@@ -254,3 +254,25 @@ fn fill_pays_xlm_and_interest() {
     assert_eq!(f.usdc.balance(&f.orders.address), 0);
     assert!(f.pool_shares() <= 1);
 }
+
+#[test]
+fn orders_stay_separate() {
+    let f = setup();
+    let first = f.place();
+    wait_30_days(&f.env); // the second order buys its share at a higher rate
+    let other = Address::generate(&f.env);
+    StellarAssetClient::new(&f.env, &f.usdc.address).mint(&other, &(40 * UNIT));
+    let second = f.orders.place(&other, &(40 * UNIT), &(200 * UNIT));
+    wait_30_days(&f.env);
+    let second_worth = f.orders.value(&second);
+
+    f.orders.fill(&first, &f.filler);
+
+    assert!(second_worth >= 40 * UNIT);
+    assert_eq!(f.orders.value(&second), second_worth);
+    // The money behind the second order is still in the pool.
+    assert!(f.pool_shares() >= f.orders.order(&second).shares);
+    f.orders.cancel(&second);
+    assert_eq!(f.usdc.balance(&other), second_worth);
+    assert_eq!(f.usdc.balance(&f.orders.address), 0);
+}
