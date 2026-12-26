@@ -145,7 +145,9 @@ impl LimitOrder {
 
         let id = Self::count(env.clone()) + 1;
         env.storage().instance().set(&DataKey::Count, &id);
-        env.storage().instance().extend_ttl(EXTEND_BELOW, KEEP_ALIVE);
+        env.storage()
+            .instance()
+            .extend_ttl(EXTEND_BELOW, KEEP_ALIVE);
         let order = Order {
             owner: owner.clone(),
             usdc_amount,
@@ -218,6 +220,7 @@ impl LimitOrder {
         Ok(())
     }
 
+    /// The order as stored.
     pub fn order(env: Env, id: u32) -> Result<Order, Error> {
         read_order(&env, id)
     }

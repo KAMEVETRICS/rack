@@ -69,7 +69,7 @@ fn setup<'a>() -> Fixture<'a> {
         &vec![
             &env,
             Asset::Stellar(usdc.clone()),
-            Asset::Stellar(xlm.clone())
+            Asset::Stellar(xlm.clone()),
         ],
         &7,
         &300,
@@ -81,7 +81,7 @@ fn setup<'a>() -> Fixture<'a> {
         &String::from_str(&env, "test"),
         &BytesN::<32>::random(&env),
         &oracle_id,
-        &0_1000000,
+        &1_000_000, // the backstop takes 10% of interest
         &4,
         &UNIT,
     );
@@ -99,7 +99,14 @@ fn setup<'a>() -> Fixture<'a> {
     StellarAssetClient::new(&env, &usdc).mint(&lender, &(1_000 * UNIT));
     StellarAssetClient::new(&env, &xlm).mint(&borrower, &(50_000 * UNIT));
     submit(&env, &pool, &lender, SUPPLY, &usdc, 1_000 * UNIT);
-    submit(&env, &pool, &borrower, SUPPLY_COLLATERAL, &xlm, 50_000 * UNIT);
+    submit(
+        &env,
+        &pool,
+        &borrower,
+        SUPPLY_COLLATERAL,
+        &xlm,
+        50_000 * UNIT,
+    );
     submit(&env, &pool, &borrower, BORROW, &usdc, 800 * UNIT);
 
     let orders_id = env.register(LimitOrder, (pool_id, usdc.clone(), xlm.clone()));
@@ -443,10 +450,7 @@ fn a_pool_loss_refuses_the_fill_but_not_the_cancel() {
     let id = f.place();
     lose_one_percent(&f);
 
-    assert_eq!(
-        f.orders.try_fill(&id, &f.filler),
-        Err(Ok(Error::Shortfall))
-    );
+    assert_eq!(f.orders.try_fill(&id, &f.filler), Err(Ok(Error::Shortfall)));
     assert_eq!(f.orders.order(&id).status, Status::Open);
     assert_eq!(f.xlm.balance(&f.filler), 1_000 * UNIT);
     assert_eq!(f.xlm.balance(&f.owner), 0);
@@ -463,7 +467,14 @@ fn no_free_cash_leaves_order_open() {
     let f = setup();
     let id = f.place();
     // The borrower takes all but 60 of the 1,100 USDC in the pool.
-    submit(&f.env, &f.pool, &f.borrower, BORROW, &f.usdc.address, 240 * UNIT);
+    submit(
+        &f.env,
+        &f.pool,
+        &f.borrower,
+        BORROW,
+        &f.usdc.address,
+        240 * UNIT,
+    );
     let owner_usdc = f.usdc.balance(&f.owner);
 
     assert!(f.orders.try_cancel(&id).is_err());
@@ -474,7 +485,14 @@ fn no_free_cash_leaves_order_open() {
     assert_eq!(f.xlm.balance(&f.filler), 1_000 * UNIT);
 
     // Once some cash comes back, the same cancel goes through.
-    submit(&f.env, &f.pool, &f.borrower, REPAY, &f.usdc.address, 240 * UNIT);
+    submit(
+        &f.env,
+        &f.pool,
+        &f.borrower,
+        REPAY,
+        &f.usdc.address,
+        240 * UNIT,
+    );
     f.orders.cancel(&id);
     assert!(f.usdc.balance(&f.owner) >= owner_usdc + DEPOSIT - 1);
 }
