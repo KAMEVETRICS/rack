@@ -1,5 +1,5 @@
 // What the page says and checks, kept apart from the screen so that it can be tested.
-import { UNIT, toStroops, xlmForPrice } from "../../common/amounts.ts";
+import { UNIT, formatAmount, toStroops, xlmForPrice } from "../../common/amounts.ts";
 
 /** Turning USDC into Blend shares and back can cost a few stroops. The contract allows 10. */
 const ROUNDING = 10n;
@@ -36,6 +36,7 @@ export function marketNote(price: bigint, market: number): string {
 }
 
 export function plainError(error: unknown): string {
+  if (error instanceof Problem) return error.message;
   const message = (error as { message?: string } | null)?.message ?? String(error);
   if (/reject|declin/i.test(message)) return "You declined it in Freighter, so nothing was sent.";
   if (message.startsWith("refused: ")) return message.slice("refused: ".length);
@@ -44,4 +45,17 @@ export function plainError(error: unknown): string {
     return "The payment could not be made and nothing moved. Check your balance, or try again later: Blend may have lent out its USDC.";
   }
   return `Something went wrong: ${message.split("\n")[0]!.slice(0, 200)}`;
+}
+
+/** A message already written for the person using the page. */
+export class Problem extends Error {}
+
+/** A stroop amount without trailing zeros. */
+export function short(stroops: bigint): string {
+  return formatAmount(stroops).replace(/\.?0+$/, "");
+}
+
+/** The price an order pays per XLM, to 4 decimals. */
+export function showPrice(usdc: bigint, xlm: bigint): string {
+  return (Number(usdc) / Number(xlm)).toFixed(4).replace(/\.?0+$/, "");
 }

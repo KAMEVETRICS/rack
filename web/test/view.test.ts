@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earned, marketNote, plainError, readOrderForm } from "../lib/view.ts";
+import { Problem, earned, marketNote, plainError, readOrderForm, short, showPrice } from "../lib/view.ts";
 
 test("a filled-in form gives the amounts to send", () => {
   assert.deepEqual(readOrderForm("10", "0.2"), { usdc: 100_000_000n, xlm: 500_000_000n });
@@ -37,4 +37,16 @@ test("errors are turned into plain sentences", () => {
   assert.match(plainError({ message: "User declined access", code: -4 }), /declined/i);
   assert.match(plainError(new Error("HostError: Error(Contract, #10)\n  data: …")), /try again/i);
   assert.equal(plainError(new Error("Failed to fetch")), "Something went wrong: Failed to fetch");
+});
+
+test("amounts and prices are written without needless zeros", () => {
+  assert.equal(short(100_000_000n), "10");
+  assert.equal(short(588_235_295n), "58.8235295");
+  assert.equal(short(30n), "0.000003");
+  // The XLM was rounded up, so the price is a hair under what was typed.
+  assert.equal(showPrice(100_000_000n, 588_235_295n), "0.17");
+});
+
+test("a sentence written for people is shown as it is", () => {
+  assert.equal(plainError(new Problem("Install Freighter first.")), "Install Freighter first.");
 });
