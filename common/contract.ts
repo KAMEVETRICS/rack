@@ -1,12 +1,13 @@
 // The limit-order contract, as TypeScript calls. The scripts and the web page both use this.
-import { contract } from "@stellar/stellar-sdk";
+import { contract, rpc } from "@stellar/stellar-sdk";
+import { type LedgerOrder, readContractMeta, readOrdersBatch } from "./ledger.ts";
 import { NETWORK_PASSPHRASE, RPC_URL } from "./network.ts";
 
 export const OPEN = 0;
 export const FILLED = 1;
 export const CANCELLED = 2;
 
-export type Order = { owner: string; usdc_amount: bigint; xlm_amount: bigint; shares: bigint; status: number };
+export type Order = LedgerOrder;
 
 type Call<T> = Promise<contract.AssembledTransaction<T>>;
 type Methods = {
@@ -32,6 +33,7 @@ async function send<T>(call: contract.AssembledTransaction<contract.Result<T>>) 
 }
 
 export async function connectContract(contractId: string, signer?: Signer) {
+  const server = new rpc.Server(RPC_URL);
   const client = await contract.Client.from<Methods>({
     contractId,
     rpcUrl: RPC_URL,
@@ -56,6 +58,9 @@ export async function connectContract(contractId: string, signer?: Signer) {
     async getOrder(id: number) {
       return (await client.order({ id })).result.unwrap();
     },
+    async getOrders(ids: number[]) {
+      return readOrdersBatch(server, contractId, ids);
+    },
     async value(id: number) {
       return (await client.value({ id })).result.unwrap();
     },
@@ -68,7 +73,7 @@ export async function connectContract(contractId: string, signer?: Signer) {
       return { amount: sent.result, tx: sent.sendTransactionResponse!.hash };
     },
     async count() {
-      return (await client.count()).result;
+      return (await readContractMeta(server, contractId)).count;
     },
   };
 }

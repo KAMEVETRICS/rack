@@ -47,7 +47,7 @@ It fills every open order on the shared testnet contract once XLM is at least 0.
 ### Tests
 
 ```sh
-npm test            # 48 TypeScript tests: amounts, account balance, page rules, ladder planner, Blend APY, candles, bot, faucet check, price feed
+npm test            # 55 TypeScript tests: amounts, account balance, batched ledger reads, page rules, ladder planner, Blend APY, candles, bot, faucet check, price feed
 npm run typecheck
 cargo test          # 17 contract tests against a real Blend v2 pool in Soroban's test host
 ```
@@ -117,7 +117,6 @@ The interest on those short test runs is tiny because those orders waited half a
 - The bot treats 1 USDC as 1 US dollar.
 - The USDC on testnet is Blend's test token, not Circle's mainnet USDC.
 - In the Rust contract tests, the Blend pool is real while Blend's price oracle is a mock.
-- Live wallet transactions have been verified on testnet; multi-wallet signing across all six Stellar Wallets Kit providers uses the standard SEP-43 / kit modules.
 
 ## Known limits
 
@@ -129,7 +128,7 @@ The interest on those short test runs is tiny because those orders waited half a
 - Rounding inside Blend can leave a filler up to 10 stroops (0.000001 USDC) short.
 - An order's persistent storage TTL is extended to 120 days on write; after that it must be restored before anyone can fill or cancel it.
 - A testnet reset would wipe the contract (`npm run build:contract` and `npm run deploy` put it back; updated Blend addresses go in `common/network.ts`).
-- The app and bot read orders one by one (with closed-order caching in the UI), which won't scale to thousands of concurrent open orders without an indexer.
+- The app and bot batch-read orders directly from ledger state via `getLedgerEntries` (up to 200 orders per RPC request, with closed-order caching and a single Blend rate lookup); very large order histories (tens of thousands of orders) would still benefit from an off-chain indexer on cold loads.
 
 ## Roadmap (V2)
 

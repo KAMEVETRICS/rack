@@ -87,3 +87,43 @@ test("BigInt order check avoids float precision loss and respects maxXlm and clo
   await runPass(book, 0.19, { closedIds, maxXlm: 150n, log: () => {} });
   assert.equal(reads, 1);
 });
+
+test("runPass uses batched getOrders when available and handles missing entries", async () => {
+  const batchCalls: number[][] = [];
+  const orders = new Map<number, [number, number, number]>([
+    [1, [20, 100, 1]],
+    [2, [20, 100, 0]],
+    // id 3 omitted to simulate an archived entry
+    [4, [15, 100, 0]],
+  ]);
+  const book: Book = {
+    count: async () => 4,
+    getOrder: async () => {
+      throw new Error("should not fall back to per-order getOrder when getOrders is available");
+    },
+    getOrders: async (ids) => {
+      batchCalls.push(ids);
+      const out = new Map();
+      for (const id of ids) {
+        const row = orders.get(id);
+        if (row) {
+          out.set(id, { owner: "G", usdc_amount: BigInt(row[0]), xlm_amount: BigInt(row[1]), shares: 0n, status: row[2] });
+        }
+      }
+      return out;
+    },
+    fill: async (id) => `tx${id}`,
+  };
+
+  const closedIds = new Set<number>();
+  const lines: string[] = [];
+  const filled = await runPass(book, 0.19, { closedIds, log: (l) => lines.push(l) });
+  assert.deepEqual(filled, [{ id: 2, tx: "tx2" }]);
+  assert.deepEqual(batchCalls, [[1, 2, 3, 4]]);
+  assert.ok(lines.some((l) => l.includes("order 3") && l.includes("missing")));
+  assert.ok(closedIds.has(1) && closedIds.has(2) && !closedIds.has(4));
+
+  // Next pass skips closed orders 1 and 2 in the batch request.
+  await runPass(book, 0.19, { closedIds, log: () => {} });
+  assert.deepEqual(batchCalls[1], [3, 4]);
+});

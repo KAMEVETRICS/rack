@@ -1,48 +1,81 @@
-// Read-only access to the deployed limit-order Soroban contract (shared by / and /trade).
-import { OPEN, type Order, connectContract } from "../../common/contract.ts";
+// Batched read-only access to the deployed limit-order Soroban contract (shared by / and /trade).
+import { rpc } from "@stellar/stellar-sdk";
+import { OPEN, type Order } from "../../common/contract.ts";
+import {
+  type LedgerReader,
+  type RateReader,
+  orderValueFromRate,
+  readBlendSupplyRate,
+  readContractMeta,
+  readOrdersBatch,
+} from "../../common/ledger.ts";
+import { BLEND_POOL, RPC_URL, USDC } from "../../common/network.ts";
 import deployment from "../../deployments/testnet.json";
 
 export type OrderRow = { id: number; order: Order; value: bigint };
 
-const MAX_CONCURRENCY = 4;
-
-let reading: ReturnType<typeof connectContract> | undefined;
+const rpcServer = new rpc.Server(RPC_URL);
 // Filled and cancelled orders never change on-chain, so cache them once read.
 const closedCache = new Map<number, OrderRow>();
 
-export function orderReader() {
-  reading ??= connectContract(deployment.contractId).catch((error) => {
-    reading = undefined;
-    throw error;
-  });
-  return reading;
-}
+/**
+ * Reads every live order on a contract newest-first using batched getLedgerEntries calls
+ * (up to 200 orders per RPC request) plus a single Blend get_reserve simulation when open orders exist.
+ */
+export async function readOrdersFromLedger(
+  server: LedgerReader & RateReader,
+  contractId: string,
+  options: {
+    cache?: Map<number, OrderRow>;
+    fallbackPool?: string;
+    fallbackUsdc?: string;
+  } = {},
+): Promise<OrderRow[]> {
+  const cache = options.cache ?? closedCache;
+  const meta = await readContractMeta(server, contractId);
+  if (meta.count === 0) return [];
 
-async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await fn(items[idx]!);
+  const allIds = Array.from({ length: meta.count }, (_, i) => meta.count - i);
+  const uncachedIds = allIds.filter((id) => !cache.has(id));
+  const fetched = uncachedIds.length > 0 ? await readOrdersBatch(server, contractId, uncachedIds) : new Map<number, Order>();
+
+  let hasOpen = false;
+  for (const order of fetched.values()) {
+    if (order.status === OPEN) {
+      hasOpen = true;
+      break;
     }
-  });
-  await Promise.all(workers);
-  return results;
+  }
+
+  let bRate: bigint | undefined;
+  if (hasOpen) {
+    const poolId = meta.pool ?? options.fallbackPool ?? BLEND_POOL;
+    const usdcId = meta.usdc ?? options.fallbackUsdc ?? USDC;
+    bRate = await readBlendSupplyRate(server, poolId, usdcId);
+  }
+
+  const rows: OrderRow[] = [];
+  for (const id of allIds) {
+    const cached = cache.get(id);
+    if (cached) {
+      rows.push(cached);
+      continue;
+    }
+    const order = fetched.get(id);
+    if (!order) continue;
+    const value = order.status === OPEN && bRate !== undefined ? orderValueFromRate(order.shares, bRate) : 0n;
+    const row: OrderRow = { id, order, value };
+    if (order.status !== OPEN) cache.set(id, row);
+    rows.push(row);
+  }
+  return rows;
 }
 
 /** Reads every order on the deployed testnet contract, newest first, with live Blend value for open ones. */
 export async function readAllOrders(): Promise<OrderRow[]> {
-  const contract = await orderReader();
-  const total = await contract.count();
-  const ids = Array.from({ length: total }, (_, i) => total - i);
-  return mapLimited(ids, MAX_CONCURRENCY, async (id) => {
-    const cached = closedCache.get(id);
-    if (cached) return cached;
-    const order = await contract.getOrder(id);
-    const value = order.status === OPEN ? await contract.value(id) : 0n;
-    const row: OrderRow = { id, order, value };
-    if (order.status !== OPEN) closedCache.set(id, row);
-    return row;
+  return readOrdersFromLedger(rpcServer, deployment.contractId, {
+    cache: closedCache,
+    fallbackPool: deployment.pool,
+    fallbackUsdc: deployment.usdc,
   });
 }

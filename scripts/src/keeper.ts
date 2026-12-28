@@ -18,6 +18,7 @@ import { OPEN, type Order, connect } from "./orders.ts";
 export type Book = {
   count(): Promise<number>;
   getOrder(id: number): Promise<Order>;
+  getOrders?(ids: number[]): Promise<Map<number, Order>>;
   fill(id: number): Promise<string>;
 };
 
@@ -75,16 +76,27 @@ export async function runPass(
     log("no usable price, so nothing is filled");
     return [];
   }
-  const ids = options.ids ?? Array.from({ length: await book.count() }, (_, i) => i + 1);
+  const allIds = options.ids ?? Array.from({ length: await book.count() }, (_, i) => i + 1);
+  const pendingIds = allIds.filter((id) => !options.closedIds?.has(id));
+  if (pendingIds.length === 0) {
+    log("no open orders");
+    return [];
+  }
+
+  const batched = book.getOrders ? await book.getOrders(pendingIds) : undefined;
   const filled: { id: number; tx: string }[] = [];
   let spentXlm = 0n;
   let open = 0;
   let failed = 0;
 
-  for (const id of ids) {
-    if (options.closedIds?.has(id)) continue;
+  for (const id of pendingIds) {
     try {
-      const order = await book.getOrder(id);
+      const order = batched ? batched.get(id) : await book.getOrder(id);
+      if (!order) {
+        failed++;
+        log(`order ${id}: missing or archived, skipping`);
+        continue;
+      }
       if (order.status !== OPEN) {
         options.closedIds?.add(id);
         continue;
