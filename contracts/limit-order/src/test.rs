@@ -17,7 +17,8 @@ use soroban_sdk::{
 };
 
 use crate::{
-    covers_deposit, Cancelled, DataKey, Error, Filled, LimitOrder, LimitOrderClient, Placed, Status,
+    covers_deposit, Cancelled, DataKey, Error, Filled, InterestClaimed, LimitOrder,
+    LimitOrderClient, Placed, Status,
 };
 
 /// One USDC or one XLM in stroops.
@@ -505,8 +506,112 @@ fn every_error_says_what_went_wrong() {
     let ScSpecEntry::UdtErrorEnumV0(errors) = entry else {
         panic!("not an error list");
     };
-    assert_eq!(errors.cases.len(), 4);
+    assert_eq!(errors.cases.len(), 5);
     for case in errors.cases.iter() {
         assert!(!case.doc.is_empty(), "{:?} has no description", case.name);
     }
+}
+
+#[test]
+#[should_panic(expected = "usdc and xlm must differ")]
+fn constructor_rejects_duplicate_tokens() {
+    let env = Env::default();
+    let pool = Address::generate(&env);
+    let token = Address::generate(&env);
+    env.register(LimitOrder, (pool, token.clone(), token));
+}
+
+#[test]
+fn fill_and_cancel_extend_instance_ttl() {
+    let f = setup();
+    let first = f.place();
+    let second = f.place();
+    let days_120 = 120 * 17_280;
+
+    wait_30_days(&f.env);
+    f.orders.fill(&first, &f.filler);
+    f.env.as_contract(&f.orders.address, || {
+        assert_eq!(f.env.storage().instance().get_ttl(), days_120);
+    });
+
+    wait_30_days(&f.env);
+    f.orders.cancel(&second);
+    f.env.as_contract(&f.orders.address, || {
+        assert_eq!(f.env.storage().instance().get_ttl(), days_120);
+    });
+}
+
+#[test]
+fn fill_holds_interest_when_owner_usdc_transfer_fails_and_owner_can_claim() {
+    let f = setup();
+    let id = f.place();
+    wait_30_days(&f.env);
+    let expected_interest = f.orders.value(&id) - DEPOSIT;
+    assert!(expected_interest > 0);
+
+    // Deauthorize the owner's USDC balance so direct push transfer fails during fill.
+    let usdc_admin = StellarAssetClient::new(&f.env, &f.usdc.address);
+    usdc_admin.set_authorized(&f.owner, &false);
+
+    f.orders.fill(&id, &f.filler);
+
+    assert_eq!(f.orders.order(&id).status, Status::Filled);
+    assert_eq!(f.xlm.balance(&f.owner), ASKED);
+    assert_eq!(f.usdc.balance(&f.filler), DEPOSIT);
+    assert_eq!(f.orders.claimable_interest(&f.owner), expected_interest);
+    assert_eq!(f.usdc.balance(&f.orders.address), expected_interest);
+
+    // Re-authorize owner's USDC balance and claim held interest.
+    usdc_admin.set_authorized(&f.owner, &true);
+    let before = f.usdc.balance(&f.owner);
+    let claimed = f.orders.claim_interest(&f.owner);
+    assert_eq!(claimed, expected_interest);
+    assert_eq!(f.usdc.balance(&f.owner) - before, expected_interest);
+    assert_eq!(f.orders.claimable_interest(&f.owner), 0);
+    assert_eq!(f.usdc.balance(&f.orders.address), 0);
+    assert_eq!(
+        f.env.events().all().filter_by_contract(&f.orders.address),
+        [InterestClaimed {
+            owner: f.owner.clone(),
+            amount: expected_interest,
+        }
+        .to_xdr(&f.env, &f.orders.address)]
+    );
+}
+
+#[test]
+fn cancel_succeeds_even_on_total_pool_loss() {
+    let f = setup();
+    let id = f.place();
+    // Drop b_rate to 1 (1e-12x) so value_of(shares) rounds down to 0 without dividing by zero in Blend.
+    f.env.as_contract(&f.pool.address, || {
+        let storage = f.env.storage().persistent();
+        let key = PoolKey::ResData(f.usdc.address.clone());
+        let mut reserve: pool::ReserveData = storage.get(&key).unwrap();
+        reserve.b_rate = 1;
+        storage.set(&key, &reserve);
+    });
+
+    let before = f.usdc.balance(&f.owner);
+    f.orders.cancel(&id);
+    assert_eq!(f.orders.order(&id).status, Status::Cancelled);
+    assert_eq!(f.usdc.balance(&f.owner), before);
+}
+
+#[test]
+fn place_refuses_zero_shares() {
+    let f = setup();
+    // Inflate b_rate to 1e8x so a 1 USDC deposit would yield 0 supply shares.
+    f.env.as_contract(&f.pool.address, || {
+        let storage = f.env.storage().persistent();
+        let key = PoolKey::ResData(f.usdc.address.clone());
+        let mut reserve: pool::ReserveData = storage.get(&key).unwrap();
+        reserve.b_rate = 100_000_000_000_000_000_000;
+        storage.set(&key, &reserve);
+    });
+
+    let before = f.usdc.balance(&f.owner);
+    assert!(f.orders.try_place(&f.owner, &UNIT, &ASKED).is_err());
+    assert_eq!(f.usdc.balance(&f.owner), before);
+    assert_eq!(f.orders.count(), 0);
 }

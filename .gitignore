@@ -12,3 +12,4 @@ test_snapshots/
 .DS_Store
 next-env.d.ts
 *.tsbuildinfo
+web/AGENTS.md

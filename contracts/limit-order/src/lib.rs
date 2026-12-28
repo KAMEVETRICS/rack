@@ -58,6 +58,8 @@ pub enum Error {
     NotOpen = 3,
     /// Blend returned less than the deposit, so the order cannot be filled. It can still be cancelled.
     Shortfall = 4,
+    /// Blend issued zero supply shares for this deposit.
+    ZeroShares = 5,
 }
 
 #[contracttype]
@@ -68,6 +70,7 @@ pub enum DataKey {
     Xlm,
     Count,
     Order(u32),
+    Claimable(Address),
 }
 
 #[contractevent]
@@ -103,16 +106,27 @@ pub struct Filled {
     pub interest_to_owner: i128,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InterestClaimed {
+    #[topic]
+    pub owner: Address,
+    pub amount: i128,
+}
+
 #[contract]
 pub struct LimitOrder;
 
 #[contractimpl]
 impl LimitOrder {
     pub fn __constructor(env: Env, pool: Address, usdc: Address, xlm: Address) {
+        assert!(usdc != xlm, "usdc and xlm must differ");
+        assert!(pool != usdc && pool != xlm, "pool must differ from tokens");
         let storage = env.storage().instance();
         storage.set(&DataKey::Pool, &pool);
         storage.set(&DataKey::Usdc, &usdc);
         storage.set(&DataKey::Xlm, &xlm);
+        extend_instance(&env);
     }
 
     /// Lends `usdc_amount` of the owner's USDC to the pool and records an
@@ -146,12 +160,15 @@ impl LimitOrder {
         };
         let positions = pool.submit_with_allowance(&me, &me, &me, &vec![&env, deposit]);
         let shares = positions.supply.get(reserve).unwrap_or(0) - before;
+        if shares <= 0 {
+            return Err(Error::ZeroShares);
+        }
 
-        let id = Self::count(env.clone()) + 1;
+        let id = Self::count(env.clone())
+            .checked_add(1)
+            .expect("order id overflow");
         env.storage().instance().set(&DataKey::Count, &id);
-        env.storage()
-            .instance()
-            .extend_ttl(EXTEND_BELOW, KEEP_ALIVE);
+        extend_instance(&env);
         let order = Order {
             owner: owner.clone(),
             usdc_amount,
@@ -171,9 +188,11 @@ impl LimitOrder {
     }
 
     /// Anyone may fill an open order: `filler` pays the owner the XLM asked
-    /// for and receives the order's USDC. Interest goes to the owner.
+    /// for and receives the order's USDC. Interest goes to the owner (or is
+    /// held as claimable if the owner's USDC trustline cannot receive it).
     pub fn fill(env: Env, id: u32, filler: Address) -> Result<(), Error> {
         filler.require_auth();
+        extend_instance(&env);
         let mut order = read_open_order(&env, id)?;
         order.status = Status::Filled;
         write_order(&env, id, &order);
@@ -192,7 +211,13 @@ impl LimitOrder {
         let interest_to_owner = received - usdc_to_filler;
         usdc.transfer(&me, &filler, &usdc_to_filler);
         if interest_to_owner > 0 {
-            usdc.transfer(&me, &order.owner, &interest_to_owner);
+            let pushed = matches!(
+                usdc.try_transfer(&me, &order.owner, &interest_to_owner),
+                Ok(Ok(()))
+            );
+            if !pushed {
+                credit_claimable(&env, &order.owner, interest_to_owner);
+            }
         }
         Filled {
             id,
@@ -207,14 +232,17 @@ impl LimitOrder {
 
     /// Returns the order's USDC, with what it earned, to its owner.
     pub fn cancel(env: Env, id: u32) -> Result<(), Error> {
+        extend_instance(&env);
         let mut order = read_open_order(&env, id)?;
         order.owner.require_auth();
         order.status = Status::Cancelled;
         write_order(&env, id, &order);
 
         let returned = withdraw(&env, order.shares);
-        let usdc = token::Client::new(&env, &stored_address(&env, &DataKey::Usdc));
-        usdc.transfer(&env.current_contract_address(), &order.owner, &returned);
+        if returned > 0 {
+            let usdc = token::Client::new(&env, &stored_address(&env, &DataKey::Usdc));
+            usdc.transfer(&env.current_contract_address(), &order.owner, &returned);
+        }
         Cancelled {
             id,
             owner: order.owner,
@@ -222,6 +250,31 @@ impl LimitOrder {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Unclaimed USDC interest held for `owner` after a fill could not push it directly.
+    pub fn claimable_interest(env: Env, owner: Address) -> i128 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Claimable(owner))
+            .unwrap_or(0)
+    }
+
+    /// Transfers any unclaimed USDC interest held for `owner`.
+    pub fn claim_interest(env: Env, owner: Address) -> i128 {
+        owner.require_auth();
+        extend_instance(&env);
+        let key = DataKey::Claimable(owner.clone());
+        let storage = env.storage().persistent();
+        let amount: i128 = storage.get(&key).unwrap_or(0);
+        if amount <= 0 {
+            return 0;
+        }
+        storage.remove(&key);
+        let usdc = token::Client::new(&env, &stored_address(&env, &DataKey::Usdc));
+        usdc.transfer(&env.current_contract_address(), &owner, &amount);
+        InterestClaimed { owner, amount }.publish(&env);
+        amount
     }
 
     /// The order as stored.
@@ -247,6 +300,19 @@ impl LimitOrder {
 /// An address the constructor stored.
 fn stored_address(env: &Env, key: &DataKey) -> Address {
     env.storage().instance().get(key).unwrap()
+}
+
+fn extend_instance(env: &Env) {
+    env.storage().instance().extend_ttl(EXTEND_BELOW, KEEP_ALIVE);
+}
+
+fn credit_claimable(env: &Env, owner: &Address, amount: i128) {
+    let key = DataKey::Claimable(owner.clone());
+    let storage = env.storage().persistent();
+    let current: i128 = storage.get(&key).unwrap_or(0);
+    let updated = current.checked_add(amount).expect("claimable overflow");
+    storage.set(&key, &updated);
+    storage.extend_ttl(&key, EXTEND_BELOW, KEEP_ALIVE);
 }
 
 fn read_order(env: &Env, id: u32) -> Result<Order, Error> {
@@ -289,6 +355,10 @@ fn covers_deposit(received: i128, deposit: i128) -> bool {
 
 /// Takes `shares` worth of USDC out of the pool and returns what arrived.
 fn withdraw(env: &Env, shares: i128) -> i128 {
+    let amount = value_of(env, shares);
+    if amount <= 0 {
+        return 0;
+    }
     let usdc = stored_address(env, &DataKey::Usdc);
     let token = token::Client::new(env, &usdc);
     let me = env.current_contract_address();
@@ -296,7 +366,7 @@ fn withdraw(env: &Env, shares: i128) -> i128 {
     let request = Request {
         request_type: WITHDRAW,
         address: usdc,
-        amount: value_of(env, shares),
+        amount,
     };
     PoolClient::new(env, &stored_address(env, &DataKey::Pool)).submit(
         &me,

@@ -23,9 +23,11 @@ test("a faucet transaction that only asks for a trustline is accepted", () => {
 test("a faucet transaction that asks for anything else is refused", () => {
   const payOut = Operation.payment({ destination: faucet, asset: Asset.native(), amount: "1", source: me });
   const otherAsset = Operation.changeTrust({ asset: new Asset("USDC", faucet), source: me });
+  const removeTrust = Operation.changeTrust({ asset: usdc, limit: "0", source: me });
   for (const bad of [
     transaction(faucet, trust, payOut),
     transaction(faucet, otherAsset),
+    transaction(faucet, removeTrust),
     transaction(me, gift),
   ]) {
     assert.throws(() => assertOnlyTrustlines(bad, me), /not signing/);

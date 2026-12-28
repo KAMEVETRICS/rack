@@ -1,6 +1,6 @@
 // What an account needs before it can trade here: XLM, and a way to hold test USDC.
-import { Asset, type Transaction, rpc } from "@stellar/stellar-sdk";
-import { NETWORK_PASSPHRASE, USDC_ISSUER } from "./network.ts";
+import { Asset, Keypair, type Transaction, rpc, xdr } from "@stellar/stellar-sdk";
+import { USDC_ISSUER } from "./network.ts";
 
 export const usdcAsset = () => new Asset("USDC", USDC_ISSUER);
 
@@ -13,14 +13,22 @@ export async function ensureFunded(server: rpc.Server, publicKey: string): Promi
   }
 }
 
-/** The account's test USDC in stroops, or undefined when it cannot hold USDC yet. */
-export async function usdcBalance(server: rpc.Server, publicKey: string): Promise<bigint | undefined> {
-  try {
-    const { balanceEntry } = await server.getAssetBalance(publicKey, usdcAsset(), NETWORK_PASSPHRASE);
-    return balanceEntry && BigInt(balanceEntry.amount);
-  } catch {
-    return undefined;
-  }
+/** The account's test USDC in stroops, or undefined when it has no USDC trustline yet. */
+export async function usdcBalance(
+  server: Pick<rpc.Server, "getLedgerEntries">,
+  publicKey: string,
+): Promise<bigint | undefined> {
+  const key = xdr.LedgerKey.trustline(
+    new xdr.LedgerKeyTrustLine({
+      accountId: Keypair.fromPublicKey(publicKey).xdrAccountId(),
+      asset: usdcAsset().toTrustLineXdrObject(),
+    }),
+  );
+  const { entries } = await server.getLedgerEntries(key);
+  const entry = entries[0]?.val;
+  if (!entry) return undefined;
+  if (entry.type !== "trustline") throw new Error(`unexpected ledger entry for USDC balance: ${entry.type}`);
+  return BigInt(entry.value.balance.toString());
 }
 
 /** Sends a signed transaction and waits for it to succeed. Returns its hash. */

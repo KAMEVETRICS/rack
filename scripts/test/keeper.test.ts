@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type Book, runPass, shouldFill } from "../src/keeper.ts";
+import { type Book, runPass, shouldFill, shouldFillOrder } from "../src/keeper.ts";
 
 test("a market price under the limit fills", () => {
   assert.equal(shouldFill(0.2, 0.19), true);
@@ -48,4 +48,42 @@ test("without a usable price nothing is filled", async () => {
 test("a bot told which orders to watch leaves the others alone", async () => {
   const book = fakeBook([[20, 100, 0], [20, 100, 0]]);
   assert.deepEqual(await runPass(book, 0.19, { ids: [2], log: () => {} }), [{ id: 2, tx: "tx2" }]);
+});
+
+test("a pass with nothing to fill says whether any open orders were checked", async () => {
+  const closedLines: string[] = [];
+  await runPass(fakeBook([[20, 100, 1]]), 0.19, { log: (line) => closedLines.push(line) });
+  assert.deepEqual(closedLines, ["no open orders"]);
+
+  const waitingLines: string[] = [];
+  await runPass(fakeBook([[15, 100, 0], [10, 100, 0]]), 0.19, { log: (line) => waitingLines.push(line) });
+  assert.deepEqual(waitingLines, ["no open orders in reach (checked 2)"]);
+});
+
+test("BigInt order check avoids float precision loss and respects maxXlm and closedIds cache", async () => {
+  // Huge i128-scale values beyond Number.MAX_SAFE_INTEGER still compare accurately.
+  assert.equal(shouldFillOrder(20_000_000_000_000_000_000n, 100_000_000_000_000_000_000n, 0.19), true);
+  assert.equal(shouldFillOrder(20_000_000_000_000_000_000n, 100_000_000_000_000_000_000n, 0.2), false);
+
+  let reads = 0;
+  const base = fakeBook([[20, 100, 1], [20, 100, 0], [20, 100, 0]]);
+  const book: Book = {
+    ...base,
+    getOrder: async (id) => {
+      reads++;
+      return base.getOrder(id);
+    },
+  };
+  const closedIds = new Set<number>();
+  const lines: string[] = [];
+  // Cap at 150 stroops of XLM: fills order 2 (100), skips order 3 (would push spend to 200).
+  const filled = await runPass(book, 0.19, { closedIds, maxXlm: 150n, log: (l) => lines.push(l) });
+  assert.deepEqual(filled, [{ id: 2, tx: "tx2" }]);
+  assert.ok(closedIds.has(1) && closedIds.has(2) && !closedIds.has(3));
+  assert.ok(lines.some((l) => l.includes("max-xlm")));
+
+  // Second pass only reads order 3 (orders 1 and 2 were cached as closed).
+  reads = 0;
+  await runPass(book, 0.19, { closedIds, maxXlm: 150n, log: () => {} });
+  assert.equal(reads, 1);
 });

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  contract:
+    name: Soroban Contract (Tests & WASM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run Soroban contract tests
+        run: cargo test --locked
+
+      - name: Build release WASM
+        run: cargo build --release --target wasm32v1-none --locked
+
+      - name: Print WASM SHA-256
+        run: sha256sum target/wasm32v1-none/release/limit_order.wasm
+
+      - name: Upload compiled WASM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: limit-order-wasm
+          path: target/wasm32v1-none/release/limit_order.wasm
+          if-no-files-found: error
+
+  app:
+    name: TypeScript & Next.js
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript tests
+        run: npm test
+
+      - name: Run typecheck
+        run: npm run typecheck
+
+      - name: Build Next.js web app
+        run: npm run build -w web

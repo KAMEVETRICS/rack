@@ -1,5 +1,5 @@
 {
-  "name": "earning-limit-orders-web",
+  "name": "rack-web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",
     "@fontsource-variable/instrument-sans": "^6.0.0",
     "@stellar/stellar-sdk": "^17.5.0",

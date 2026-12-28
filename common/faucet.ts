@@ -12,7 +12,10 @@ export function assertOnlyTrustlines(tx: Transaction, me: string): void {
   for (const operation of tx.operations) {
     if (!ours(operation.source ?? tx.source)) continue;
     const trustline =
-      operation.type === "changeTrust" && operation.line instanceof Asset && operation.line.getIssuer() === USDC_ISSUER;
+      operation.type === "changeTrust" &&
+      operation.line instanceof Asset &&
+      operation.line.getIssuer() === USDC_ISSUER &&
+      (operation.limit === undefined || Number(operation.limit) > 0);
     if (!trustline) throw new Error(`the faucet asks for more than a trustline (${operation.type}); not signing`);
   }
 }

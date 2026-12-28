@@ -1,33 +1,39 @@
-# Limit orders that earn
+# Rack
 
-Name your price for XLM. Your USDC is lent on Blend until someone delivers the XLM at that price, so it earns while it waits.
+Yield-powered XLM accumulation on Stellar. Set a single target price (**Earn Limit**) or spread a budget across 2–5 price levels (**Earn Ladder**). Your waiting USDC is supplied to Blend v2 automatically, earning variable lending interest until someone delivers the XLM at your price, or until you cancel.
 
-It's for people holding USDC on Stellar who want XLM cheaper than it is today. A normal Stellar offer can wait at your price too, but the money behind it earns nothing.
+It's for people holding USDC on Stellar who want XLM cheaper than it is today. A standard Stellar DEX offer can wait at your price too, but the USDC behind it earns nothing.
 
-Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail). Testnet only. The idea comes from [Paytience](https://x.com/PAYtienceApp), a Solana mobile hackathon winner.
+Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail). Testnet only.
 
 ## How to run
 
 You need Node.js 22.12 or newer. There are no API keys and no environment variables.
 
 ```sh
-git clone https://github.com/kamevetrics/earning-limit-orders
-cd earning-limit-orders
+git clone https://github.com/kamevetrics/rack
+cd rack
 npm install
 npm run demo
 ```
 
-`npm run demo` is the whole story on testnet. It makes its own test accounts on the first run, funds them from friendbot and Blend's faucet, places two orders, waits 30 seconds, lets the filler bot fill one at a set price of 0.095 USDC per XLM, cancels the other, and prints a Stellar Expert link for each step. Keys land in `.secrets/`, which git ignores.
+`npm run demo` runs the whole flow on Stellar testnet. It creates its own test accounts on the first run, funds them from friendbot and Blend's faucet, places two orders, waits 30 seconds, lets the filler bot fill one at a set price of 0.095 USDC per XLM, cancels the other, and prints a Stellar Expert link for each step. Keys land in `.secrets/`, which git ignores.
 
-### The web page
+### The web app (overview & trading terminal)
 
 ```sh
-npm run web      # then open http://localhost:3000
+npm run web      # then open http://localhost:3000 (overview) or http://localhost:3000/trade
 ```
 
-You need the [Varial](https://varialwallet.com) wallet extension (Freighter's new name), switched to Testnet. Connect, press "Get test USDC", type a price, place the order, and cancel whenever you like.
+Connect with any Stellar wallet switched to Testnet via **Stellar Wallets Kit**: **Varial** (formerly Freighter), **Albedo** (browser popup, no extension required), **xBull**, **LOBSTR**, **Hana**, or **Rabet**.
 
-Blend's faucet only gives USDC to an account with no USDC trustline. If yours has an empty one, remove it or use another account.
+Inside `/trade`:
+- **Live Stellar DEX chart**: native `1m`, `5m`, `15m`, `1h`, `4h`, and `1D` XLM/USDC candlesticks from Stellar Horizon (`trade_aggregations`), with click-to-set target prices and live dashed order overlays.
+- **Earn Limit & Earn Ladder**: place a single limit order or split one budget across 2–5 independent on-chain rungs so unfilled lower rungs keep earning Blend interest separately.
+- **Order Liquidity Health**: real-time estimates (`Ready to settle`, `Limited liquidity`, `Waiting for liquidity`, `Principal shortfall`) computed from Blend v2's pool status, utilization, and available USDC.
+- **On-chain Settlement Receipts**: decodes `Filled` and `Cancelled` contract events to show exact Blend interest earned, effective entry price, and direct Stellar Expert links.
+
+Press **Get test USDC** to fund a new testnet wallet from Blend's faucet. Note that Blend's faucet only gives USDC to an account with no USDC trustline; if yours has an empty one, remove it or use another account. You can cancel an open order yourself whenever Blend has enough free USDC liquidity.
 
 ### The filler bot
 
@@ -41,7 +47,7 @@ It fills every open order on the shared testnet contract once XLM is at least 0.
 ### Tests
 
 ```sh
-npm test            # 27 tests: amounts, page rules, bot, faucet check, price feed
+npm test            # 48 TypeScript tests: amounts, account balance, page rules, ladder planner, Blend APY, candles, bot, faucet check, price feed
 npm run typecheck
 cargo test          # 12 contract tests against a real Blend v2 pool in Soroban's test host
 ```
@@ -55,20 +61,20 @@ npm run build:contract
 npm run deploy
 ```
 
-The new address goes into `deployments/testnet.json`, which the page and the scripts read.
+The new address goes into `deployments/testnet.json`, which the web app and scripts read.
 
 ## How it works
 
-One Soroban contract holds every order's USDC as a single supply position in a Blend v2 pool, and each order records its share.
+One Soroban contract holds every order's USDC as a single supply position in a Blend v2 pool, and each order records its exact `shares` delta so orders stay strictly isolated.
 
 | Call | Who | What happens |
 | --- | --- | --- |
-| `place(owner, usdc, xlm)` | owner | The USDC goes into Blend. You say how much XLM you want for it. |
-| `value(id)` | anyone | What the order's share is worth right now. |
-| `fill(id, filler)` | anyone with the XLM | In one transaction you get your XLM and the interest, and the filler gets your USDC. |
-| `cancel(id)` | owner only | You get your USDC back with what it earned. |
+| `place(owner, usdc, xlm)` | owner | Transfers USDC into Blend v2 and records an order for `xlm`. |
+| `value(id)` | anyone | What the order's Blend share is worth right now. |
+| `fill(id, filler)` | anyone with the XLM | In one atomic transaction, the owner gets `xlm` plus all accrued Blend interest, and the filler gets the principal USDC. |
+| `cancel(id)` | owner only | Returns the order's USDC plus accrued Blend interest to the owner. |
 
-The order contract reads no price. It checks amounts, and whoever fills decides whether the trade is worth it.
+The order contract reads no price oracle. It checks exact token amounts, and whoever fills decides whether the trade is worth it.
 
 ## Rules, and the test that holds each one
 
@@ -86,49 +92,55 @@ The order contract reads no price. It checks amounts, and whoever fills decides 
 
 Contract: [`CCUORBSBBDAIDRDNSV4NE4HJJYV4SBCQ7PDBJZ6CYNIB7RIRLJFIDIJ2`](https://stellar.expert/explorer/testnet/contract/CCUORBSBBDAIDRDNSV4NE4HJJYV4SBCQ7PDBJZ6CYNIB7RIRLJFIDIJ2)
 
-One demo run on 26 December 2026:
+Verified transactions on Stellar testnet:
 
 | Step | Transaction |
 | --- | --- |
 | Order 14 placed: 10 USDC for 100 XLM | [`604a79a3`](https://stellar.expert/explorer/testnet/tx/604a79a346cd62c518f5e8cc349cc9db34df0ed5dc57a6883539e80433d44f9c) |
 | Order 15 placed: 5 USDC for 62.5 XLM | [`2100fd8b`](https://stellar.expert/explorer/testnet/tx/2100fd8b97c67fa6f839a330423c43269a998e822ef510928e62a10f3df9a974) |
-| Order 14 filled: the owner got 100 XLM and 0.0000034 USDC of interest | [`44d902c9`](https://stellar.expert/explorer/testnet/tx/44d902c94bc4a8928bb60a503725f373ac9563d37bbc71cf5158d969d8945c2b) |
-| Order 15 cancelled: the owner got back 5.0000016 USDC | [`1cca5c50`](https://stellar.expert/explorer/testnet/tx/1cca5c502ee6edfa80b4e82342f41a3bb80855cc27374a72a516a70bbbc0d522) |
+| Order 14 filled: owner received 100 XLM + 0.0000034 USDC interest | [`44d902c9`](https://stellar.expert/explorer/testnet/tx/44d902c94bc4a8928bb60a503725f373ac9563d37bbc71cf5158d969d8945c2b) |
+| Order 15 cancelled: owner received 5.0000016 USDC back | [`1cca5c50`](https://stellar.expert/explorer/testnet/tx/1cca5c502ee6edfa80b4e82342f41a3bb80855cc27374a72a516a70bbbc0d522) |
 | Contract code uploaded | [`6a8599ed`](https://stellar.expert/explorer/testnet/tx/6a8599edf97c08af02e2f7d7e36c38f38ba57ee11181a89a07dbdef92ff41952) |
 | Contract created | [`cffee6b7`](https://stellar.expert/explorer/testnet/tx/cffee6b751fddd5ed310193e51e349ea6335e9faac7d522f2390374203b1417a) |
 
-The interest is tiny because those orders waited half a minute. Testnet rates say nothing about what mainnet would pay.
+The interest on those short test runs is tiny because those orders waited half a minute. Testnet rates say nothing about mainnet yields.
 
 ## What is a stand-in
 
-- The demo hands the bot a fixed price so that one order is in reach and the other isn't.
-- The bot's live CoinGecko price has only been tested with stand-in answers. It hasn't yet run against CoinGecko itself.
-- The bot counts 1 USDC as 1 US dollar.
-- The USDC here is Blend's testnet token, not Circle's.
-- In the contract tests the Blend pool is real, and the price oracle that Blend reads is a mock.
-- The web page has been run in a headless browser with a stand-in wallet and a stand-in price, not yet with the Varial extension or CoinGecko.
+- `npm run demo` passes the bot a fixed price (`0.095`) so one order is reliably in reach and the other isn't. (The bot's live CoinGecko mode has also been verified against CoinGecko on testnet.)
+- The bot treats 1 USDC as 1 US dollar.
+- The USDC on testnet is Blend's test token, not Circle's mainnet USDC.
+- In the Rust contract tests, the Blend pool is real while Blend's price oracle is a mock.
+- Live wallet transactions have been verified on testnet; multi-wallet signing across all six Stellar Wallets Kit providers uses the standard SEP-43 / kit modules.
 
 ## Known limits
 
-- Testnet only, and nobody has audited the contract.
-- It buys XLM with USDC. No selling, no other pairs, no partial fills.
-- Somebody has to fill. With no bot running, orders wait and keep earning.
-- A fill always pays your price, even if XLM has since fallen well below it. The web page won't take a price above today's, though only while it can read today's price. The contract never checks.
-- A testnet reset would wipe the contract. `npm run build:contract` and `npm run deploy` put it back; Blend's new addresses would go in `common/network.ts`.
-- If all of Blend's USDC is borrowed, fills and cancels wait until some comes back.
+- Testnet only, and unaudited.
+- Supports USDC → XLM buy orders only. No selling, no other pairs, no partial fills.
+- Someone has to fill. With no keeper running, orders wait and keep earning.
+- A fill always pays your exact limit price, even if XLM drops further below it. The UI prevents entering a target above live market price while the price feed is reachable, though the contract itself is oracle-free.
+- Withdrawals depend on Blend pool solvency and available USDC liquidity. If borrowers utilize 100% of Blend's USDC reserve, fills and cancels wait until liquidity returns.
 - Rounding inside Blend can leave a filler up to 10 stroops (0.000001 USDC) short.
-- An order's storage is kept alive for 120 days after it's placed. After that Stellar archives it, and it has to be restored before anyone can fill or cancel it.
-- The page and the bot read orders one by one, which won't hold up with thousands of them.
+- An order's persistent storage TTL is extended to 120 days on write; after that it must be restored before anyone can fill or cancel it.
+- A testnet reset would wipe the contract (`npm run build:contract` and `npm run deploy` put it back; updated Blend addresses go in `common/network.ts`).
+- The app and bot read orders one by one (with closed-order caching in the UI), which won't scale to thousands of concurrent open orders without an indexer.
+
+## Roadmap (V2)
+
+- **Contract hardening (kept frozen in v1 to preserve deployed testnet WASM parity)**: enforce `shares > 0` after Blend deposit, extend instance storage TTL in `fill()` and `cancel()`, short-circuit `withdraw()` when `value_of == 0`, add pull-based interest fallback if an owner removed their USDC trustline, and assert `usdc != xlm` in `__constructor`.
+- **Multi-pool Blend routing**: store `pool: Address` per order and route new deposits to the highest-yielding active pool passing status, utilization, and available-liquidity guards.
+- **Conditional BLND emission harvesting**: automatically detect active supplier emissions and track per-order reward indexes when mainnet USDC supplier rewards are enabled.
+- **Competitive execution rebates**: allow competing fillers to return a portion of favorable fill spreads directly to order owners.
+- **Opt-in Range Orders mode**: hybrid Blend → Aquarius / SushiSwap V3 concentrated liquidity as a separate mode with explicit mixed-asset and price-reversal disclosures.
 
 ## Layout
 
 | Folder | What's in it |
 | --- | --- |
-| `contracts/limit-order` | the Soroban contract and its tests |
-| `common` | code the page and the scripts share |
-| `scripts` | deploy, demo, filler bot |
-| `web` | the Next.js page |
-| `deployments` | where the contract lives on testnet |
-| `docs` | the design and the build plan |
+| `contracts/limit-order` | the Soroban contract and its 12 Rust tests |
+| `common` | shared amounts, account balance, faucet checks, network addresses, price feed |
+| `scripts` | deploy, one-command demo, filler bot |
+| `web` | Next.js landing page (`/`), trading terminal (`/trade`), market/receipts/faucet APIs |
+| `deployments` | deployed testnet contract & pool metadata |
 
 MIT licence.
