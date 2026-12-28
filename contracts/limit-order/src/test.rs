@@ -10,7 +10,7 @@ use soroban_sdk::{
     contracttype,
     testutils::{
         storage::{Instance as _, Persistent as _},
-        Address as _, BytesN as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
+        Address as _, BytesN as _, Events as _, IssuerFlags, Ledger as _, MockAuth, MockAuthInvoke,
     },
     token::{StellarAssetClient, TokenClient},
     vec, Address, BytesN, Env, Event as _, IntoVal, String, Symbol,
@@ -55,11 +55,15 @@ fn setup<'a>() -> Fixture<'a> {
     });
 
     let admin = Address::generate(&env);
-    let new_token = || {
-        env.register_stellar_asset_contract_v2(admin.clone())
-            .address()
-    };
-    let (blnd, usdc, xlm) = (new_token(), new_token(), new_token());
+    let blnd = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let usdc_sac = env.register_stellar_asset_contract_v2(admin.clone());
+    usdc_sac.issuer().set_flag(IssuerFlags::RevocableFlag);
+    let usdc = usdc_sac.address();
+    let xlm = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
     let blend = BlendFixture::deploy(&env, &admin, &blnd, &usdc);
 
     let oracle_id = env.register(MockPriceOracleWASM, ());
