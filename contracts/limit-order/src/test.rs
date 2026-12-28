@@ -569,10 +569,6 @@ fn fill_holds_interest_when_owner_usdc_transfer_fails_and_owner_can_claim() {
     usdc_admin.set_authorized(&f.owner, &true);
     let before = f.usdc.balance(&f.owner);
     let claimed = f.orders.claim_interest(&f.owner);
-    assert_eq!(claimed, expected_interest);
-    assert_eq!(f.usdc.balance(&f.owner) - before, expected_interest);
-    assert_eq!(f.orders.claimable_interest(&f.owner), 0);
-    assert_eq!(f.usdc.balance(&f.orders.address), 0);
     assert_eq!(
         f.env.events().all().filter_by_contract(&f.orders.address),
         [InterestClaimed {
@@ -581,6 +577,10 @@ fn fill_holds_interest_when_owner_usdc_transfer_fails_and_owner_can_claim() {
         }
         .to_xdr(&f.env, &f.orders.address)]
     );
+    assert_eq!(claimed, expected_interest);
+    assert_eq!(f.usdc.balance(&f.owner) - before, expected_interest);
+    assert_eq!(f.orders.claimable_interest(&f.owner), 0);
+    assert_eq!(f.usdc.balance(&f.orders.address), 0);
 }
 
 #[test]
