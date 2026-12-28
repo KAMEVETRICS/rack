@@ -15,6 +15,8 @@ type Methods = {
   cancel(args: { id: number }): Call<contract.Result<void>>;
   order(args: { id: number }): Call<contract.Result<Order>>;
   value(args: { id: number }): Call<contract.Result<bigint>>;
+  claimable_interest(args: { owner: string }): Call<bigint>;
+  claim_interest(args: { owner: string }): Call<bigint>;
   count(): Call<number>;
 };
 
@@ -56,6 +58,14 @@ export async function connectContract(contractId: string, signer?: Signer) {
     },
     async value(id: number) {
       return (await client.value({ id })).result.unwrap();
+    },
+    async claimableInterest(owner: string) {
+      return (await client.claimable_interest({ owner })).result;
+    },
+    async claimInterest() {
+      const call = await client.claim_interest({ owner: me() });
+      const sent = await call.signAndSend();
+      return { amount: sent.result, tx: sent.sendTransactionResponse!.hash };
     },
     async count() {
       return (await client.count()).result;

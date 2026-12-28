@@ -49,7 +49,7 @@ It fills every open order on the shared testnet contract once XLM is at least 0.
 ```sh
 npm test            # 48 TypeScript tests: amounts, account balance, page rules, ladder planner, Blend APY, candles, bot, faucet check, price feed
 npm run typecheck
-cargo test          # 12 contract tests against a real Blend v2 pool in Soroban's test host
+cargo test          # 17 contract tests against a real Blend v2 pool in Soroban's test host
 ```
 
 `cargo test` needs Rust. `rust-toolchain.toml` pulls in the WASM target.
@@ -71,8 +71,9 @@ One Soroban contract holds every order's USDC as a single supply position in a B
 | --- | --- | --- |
 | `place(owner, usdc, xlm)` | owner | Transfers USDC into Blend v2 and records an order for `xlm`. |
 | `value(id)` | anyone | What the order's Blend share is worth right now. |
-| `fill(id, filler)` | anyone with the XLM | In one atomic transaction, the owner gets `xlm` plus all accrued Blend interest, and the filler gets the principal USDC. |
+| `fill(id, filler)` | anyone with the XLM | In one atomic transaction, the owner gets `xlm` plus all accrued Blend interest (or held as claimable if their USDC trustline cannot receive it), and the filler gets the principal USDC. |
 | `cancel(id)` | owner only | Returns the order's USDC plus accrued Blend interest to the owner. |
+| `claim_interest(owner)` | owner only | Claims any USDC interest held after a fill could not push it directly. |
 
 The order contract reads no price oracle. It checks exact token amounts, and whoever fills decides whether the trade is worth it.
 
@@ -87,21 +88,26 @@ The order contract reads no price oracle. It checks exact token amounts, and who
 | If Blend has lost money, filling is refused and cancel returns what's left | `a_pool_loss_refuses_the_fill_but_not_the_cancel` |
 | If borrowers hold Blend's cash, nothing moves and the order stays open | `no_free_cash_leaves_order_open` |
 | Less than 1 USDC, or no XLM, is refused | `refuses_bad_amounts` |
+| Zero Blend supply shares are refused and rolled back | `place_refuses_zero_shares` |
+| Fills and cancels keep instance storage TTL alive | `fill_and_cancel_extend_instance_ttl` |
+| If an owner's USDC trustline cannot receive interest on fill, interest is held and claimable later | `fill_holds_interest_when_owner_usdc_transfer_fails_and_owner_can_claim` |
+| Cancel still closes an order cleanly under total pool loss | `cancel_succeeds_even_on_total_pool_loss` |
+| Constructor rejects duplicate pool/token addresses | `constructor_rejects_duplicate_tokens` |
 
 ## On testnet
 
-Contract: [`CCUORBSBBDAIDRDNSV4NE4HJJYV4SBCQ7PDBJZ6CYNIB7RIRLJFIDIJ2`](https://stellar.expert/explorer/testnet/contract/CCUORBSBBDAIDRDNSV4NE4HJJYV4SBCQ7PDBJZ6CYNIB7RIRLJFIDIJ2)
+Contract: [`CATIHBP2XPPQPXT4NSG2NBD22SASHINBMUNLMB7EZGV5NX6LVA4XVV5G`](https://stellar.expert/explorer/testnet/contract/CATIHBP2XPPQPXT4NSG2NBD22SASHINBMUNLMB7EZGV5NX6LVA4XVV5G)
 
-Verified transactions on Stellar testnet:
+Verified transactions on Stellar testnet (28 December 2026):
 
 | Step | Transaction |
 | --- | --- |
-| Order 14 placed: 10 USDC for 100 XLM | [`604a79a3`](https://stellar.expert/explorer/testnet/tx/604a79a346cd62c518f5e8cc349cc9db34df0ed5dc57a6883539e80433d44f9c) |
-| Order 15 placed: 5 USDC for 62.5 XLM | [`2100fd8b`](https://stellar.expert/explorer/testnet/tx/2100fd8b97c67fa6f839a330423c43269a998e822ef510928e62a10f3df9a974) |
-| Order 14 filled: owner received 100 XLM + 0.0000034 USDC interest | [`44d902c9`](https://stellar.expert/explorer/testnet/tx/44d902c94bc4a8928bb60a503725f373ac9563d37bbc71cf5158d969d8945c2b) |
-| Order 15 cancelled: owner received 5.0000016 USDC back | [`1cca5c50`](https://stellar.expert/explorer/testnet/tx/1cca5c502ee6edfa80b4e82342f41a3bb80855cc27374a72a516a70bbbc0d522) |
-| Contract code uploaded | [`6a8599ed`](https://stellar.expert/explorer/testnet/tx/6a8599edf97c08af02e2f7d7e36c38f38ba57ee11181a89a07dbdef92ff41952) |
-| Contract created | [`cffee6b7`](https://stellar.expert/explorer/testnet/tx/cffee6b751fddd5ed310193e51e349ea6335e9faac7d522f2390374203b1417a) |
+| Order 1 placed: 10 USDC for 100 XLM | [`2a0bfd6c`](https://stellar.expert/explorer/testnet/tx/2a0bfd6cbfa0e7a03d3ab503f1d6b3fb3af2bf830bb2f82d2c4063fdc6752191) |
+| Order 2 placed: 5 USDC for 62.5 XLM | [`83cd0b1b`](https://stellar.expert/explorer/testnet/tx/83cd0b1bf6df630cd3b4660768502c0feed7160f2a04a7522a65fe499217ef26) |
+| Order 1 filled: owner received 100 XLM + 0.0000048 USDC interest | [`2e785785`](https://stellar.expert/explorer/testnet/tx/2e785785ac4321780e204f7e08a4eab7e18850a263460af2c86caa86202c77b5) |
+| Order 2 cancelled: owner received 5.0000026 USDC back | [`73700888`](https://stellar.expert/explorer/testnet/tx/7370088883a0100ae3710023b37bf84f2d918af401e33a3298a7a672dd735602) |
+| Contract code uploaded (WASM `dadbec03…`) | [`a4f31880`](https://stellar.expert/explorer/testnet/tx/a4f31880c1705f5b4131bef2333ff0ca9520039540ce6bd49b79eafd95bcfd93) |
+| Contract created | [`4b5412ba`](https://stellar.expert/explorer/testnet/tx/4b5412baf7d2b9becaf93b449c1cd1ea33dbf4d70f792888ef759e6dd211866f) |
 
 The interest on those short test runs is tiny because those orders waited half a minute. Testnet rates say nothing about mainnet yields.
 
@@ -127,7 +133,6 @@ The interest on those short test runs is tiny because those orders waited half a
 
 ## Roadmap (V2)
 
-- **Contract hardening (kept frozen in v1 to preserve deployed testnet WASM parity)**: enforce `shares > 0` after Blend deposit, extend instance storage TTL in `fill()` and `cancel()`, short-circuit `withdraw()` when `value_of == 0`, add pull-based interest fallback if an owner removed their USDC trustline, and assert `usdc != xlm` in `__constructor`.
 - **Multi-pool Blend routing**: store `pool: Address` per order and route new deposits to the highest-yielding active pool passing status, utilization, and available-liquidity guards.
 - **Conditional BLND emission harvesting**: automatically detect active supplier emissions and track per-order reward indexes when mainnet USDC supplier rewards are enabled.
 - **Competitive execution rebates**: allow competing fillers to return a portion of favorable fill spreads directly to order owners.
@@ -137,7 +142,7 @@ The interest on those short test runs is tiny because those orders waited half a
 
 | Folder | What's in it |
 | --- | --- |
-| `contracts/limit-order` | the Soroban contract and its 12 Rust tests |
+| `contracts/limit-order` | the Soroban contract and its 17 Rust tests |
 | `common` | shared amounts, account balance, faucet checks, network addresses, price feed |
 | `scripts` | deploy, one-command demo, filler bot |
 | `web` | Next.js landing page (`/`), trading terminal (`/trade`), market/receipts/faucet APIs |
